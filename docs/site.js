@@ -1,14 +1,15 @@
 (() => {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const fallbackRelease = {
-    versionCode: 9,
-    versionName: "1.2.6",
-    downloadUrl: "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.6/FrameShot-1.2.6-release.apk",
+    versionCode: 10,
+    versionName: "1.2.7",
+    downloadUrl: "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.7/FrameShot-1.2.7-release.apk",
     changelog: [
-      "新增远程版本检查与更新提示弹窗",
-      "修复玻璃卡片内部的方形色块",
-      "恢复首页示例样机并常驻显示系统导航栏",
-      "优化 Release 启动路径",
+      "新增「预览优先 / 自动保存」两种截图自动加壳流程",
+      "支持「只保留加壳成品」，保存成功后清理系统原截图",
+      "预览小窗支持保存、编辑、查看与删除，并升级关闭按钮",
+      "监听通知支持滑动收起，收起后不再反复弹出",
+      "完善首次启动权限引导与全屏沉浸式系统栏适配",
     ],
   };
 

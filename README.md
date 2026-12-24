@@ -2,7 +2,7 @@
 
 轻量的 Android 截图加壳工具。选择或分享截图后，可选择手机外框、背景、画布比例、阴影和 3D 透视，并在本机完成编辑和导出。
 
-当前版本为 **1.2.6**（versionCode 9），最低支持 Android 10。
+当前版本为 **1.2.7**（versionCode 10），最低支持 Android 10。
 
 在线下载页：[https://meirl-cn.github.io/frameshot-android/](https://meirl-cn.github.io/frameshot-android/)
 
