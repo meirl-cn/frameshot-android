@@ -1,0 +1,47 @@
+# 壳图 FrameShot
+
+轻量的 Android 截图加壳工具。选择或分享截图后，可选择手机外框、背景、画布比例、阴影和 3D 透视，并在本机完成编辑和导出。
+
+当前版本为 **1.2.6**（versionCode 9），最低支持 Android 10。
+
+## 主要功能
+
+- 内置 iPhone、小米 / 红米、OPPO / 一加、vivo / iQOO、华为 / 荣耀、三星、Pixel、通用 Android 与平板等设备外框
+- 识别截图比例、设备信息与本机显示参数，给出初始机型匹配
+- 液态玻璃底部导航、关于页、编辑器和弹窗，支持浅色、深色与动态取色
+- 截图自动加壳、左下角跨应用预览小窗及删除确认
+- 快捷设置磁贴、系统分享菜单入口、批量编辑与透明 PNG 导出
+- GitHub `update.json` 远程版本检查与下载页弹窗
+
+## 构建
+
+需要 JDK 17、Android SDK 35 和 Android Gradle Plugin 8.7.3。
+
+```powershell
+$env:JAVA_HOME = 'D:/tools_jdk21'
+$env:ANDROID_HOME = 'C:/Users/Administrator/AppData/Local/Android/Sdk'
+.\gradlew.bat :app:assembleRelease :app:lintAnalyzeRelease --offline
+```
+
+Release APK 生成在 `app/build/outputs/apk/release/app-release.apk`。
+
+## 远程更新
+
+客户端读取根目录 `update.json`：
+
+```text
+https://raw.githubusercontent.com/meirl-cn/frameshot-android/main/update.json
+```
+
+发布新版本时，将 APK 上传到网盘或 GitHub Release，再修改 `update.json` 中的 `versionCode`、`versionName`、`downloadUrl` 和 `changelog`。已安装客户端会在进入前台、前台每 10 分钟及手动检查时读取该文件；发现更高的 `versionCode` 后显示更新弹窗，按钮打开 `downloadUrl`。
+
+`update.json` 与 `downloadUrl` 均要求 HTTPS。清单格式与边界见 [docs/update-manifest.example.json](docs/update-manifest.example.json)，完整规则见 [docs/产品策划与开发.md](docs/产品策划与开发.md)。
+
+## 验证
+
+```powershell
+.\gradlew.bat -p work/ui-verification testDebugUnitTest --offline
+.\gradlew.bat -p work/renderer-verification testDebugUnitTest --offline
+```
+
+`work/` 为本地验证目录，不包含在源码仓库中。

@@ -1,0 +1,6 @@
+<resources>
+    <string name="quick_settings_tile_label">截图加壳</string>
+    <string name="share_source_label">来源</string>
+    <string name="share_source_screenshot_to_frame">截图即加壳</string>
+    <string name="share_quick_save_default_png">一键保存 PNG</string>
+</resources>

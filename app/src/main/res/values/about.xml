@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="sponsor_dialog_title">赞助我们</string>
+    <string name="sponsor_dialog_thanks">感谢你愿意支持壳图继续开发。</string>
+    <string name="sponsor_dialog_scan_hint">打开微信或支付宝，扫描对应二维码即可。</string>
+    <string name="sponsor_wechat">微信支付</string>
+    <string name="sponsor_alipay">支付宝</string>
+    <string name="sponsor_missing_code">待添加二维码</string>
+    <string name="sponsor_tap_to_enlarge">点按放大</string>
+    <string name="sponsor_close">关闭</string>
+    <string name="sponsor_qr_ready_description">%1$s二维码，点按放大查看</string>
+    <string name="sponsor_qr_missing_description">%1$s二维码待添加</string>
+    <string name="sponsor_large_qr_description">%1$s二维码大图</string>
+    <string name="sponsor_large_qr_hint">可将屏幕亮度调高后扫码</string>
+</resources>
