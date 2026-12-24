@@ -1,0 +1,19 @@
+{
+  "name": "壳图 FrameShot",
+  "short_name": "壳图",
+  "description": "Android 截图加壳与液态玻璃主题工具",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#edf7ff",
+  "theme_color": "#315fd4",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

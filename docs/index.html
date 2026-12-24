@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eaf4ff">
+  <meta name="color-scheme" content="light">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="description" content="壳图 FrameShot 是一款本地运行的 Android 截图加壳工具，支持写实手机外框、液态玻璃界面、批量导出与截图自动加壳。">
+  <meta name="keywords" content="壳图,FrameShot,Android,截图加壳,手机外框,截图美化,液态玻璃,批量加壳">
+  <meta name="application-name" content="壳图 FrameShot">
+  <title>壳图 FrameShot — Android 截图加壳与液态玻璃主题工具</title>
+  <link rel="canonical" href="https://meirl-cn.github.io/frameshot-android/">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="preload" as="image" href="previews/home.jpg" fetchpriority="high">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:site_name" content="壳图 FrameShot">
+  <meta property="og:title" content="壳图 FrameShot — 给截图加一层合身的外壳">
+  <meta property="og:description" content="写实手机外框、液态玻璃界面、3D 倾斜与截图自动加壳。编辑和导出都在 Android 本机完成。">
+  <meta property="og:url" content="https://meirl-cn.github.io/frameshot-android/">
+  <meta property="og:image" content="https://meirl-cn.github.io/frameshot-android/og-cover.jpg">
+  <meta property="og:image:type" content="image/jpeg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="壳图 FrameShot 液态玻璃界面与 Android 下载首页">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="壳图 FrameShot — Android 截图加壳工具">
+  <meta name="twitter:description" content="把截图放进写实手机外框，支持 3D 倾斜、批量导出与截图自动加壳。">
+  <meta name="twitter:image" content="https://meirl-cn.github.io/frameshot-android/og-cover.jpg">
+  <script>document.documentElement.classList.add("js");</script>
+  <link rel="stylesheet" href="site.css">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
+  <script type="application/ld+json" id="app-schema">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "壳图 FrameShot",
+      "alternateName": "FrameShot",
+      "url": "https://meirl-cn.github.io/frameshot-android/",
+      "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.6/FrameShot-1.2.6-release.apk",
+      "codeRepository": "https://github.com/meirl-cn/frameshot-android",
+      "softwareVersion": "1.2.6",
+      "applicationCategory": "UtilitiesApplication",
+      "applicationSubCategory": "截图加壳与图片编辑",
+      "operatingSystem": "Android 10+",
+      "fileSize": "5.16MB",
+      "inLanguage": "zh-CN",
+      "isAccessibleForFree": true,
+      "description": "本地运行的 Android 截图加壳工具，支持写实手机外框、液态玻璃界面、3D 倾斜、批量导出和截图自动加壳。",
+      "featureList": [
+        "9 类设备外框与写实机型",
+        "液态玻璃界面与双轴 3D 倾斜",
+        "截图自动加壳与悬浮预览小窗",
+        "最多 20 张批量处理",
+        "PNG、JPEG、WebP 本地导出"
+      ],
+      "screenshot": [
+        "https://meirl-cn.github.io/frameshot-android/previews/home.jpg",
+        "https://meirl-cn.github.io/frameshot-android/previews/about.jpg",
+        "https://meirl-cn.github.io/frameshot-android/previews/editor.jpg",
+        "https://meirl-cn.github.io/frameshot-android/previews/settings.jpg"
+      ],
+      "offers": {
+        "@type": "Offer",
+        "price": "0",
+        "priceCurrency": "CNY",
+        "availability": "https://schema.org/InStock"
+      },
+      "author": {
+        "@type": "Person",
+        "name": "莓乱扔",
+        "url": "https://github.com/meirl-cn"
+      }
+    }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main-content">跳到主要内容</a>
+  <div class="ambient" aria-hidden="true">
+    <span class="orb orb-a"></span>
+    <span class="orb orb-b"></span>
+    <span class="orb orb-c"></span>
+  </div>
+
+  <header class="site-header glass">
+    <a class="brand" href="#top" aria-label="壳图 FrameShot 首页">
+      <img src="favicon.svg" alt="" width="34" height="34">
+      <span>
+        <strong>壳图</strong>
+        <small>FrameShot</small>
+      </span>
+    </a>
+    <nav class="nav-links" aria-label="页面导航">
+      <a href="#features" data-section-link="features">功能</a>
+      <a href="#gallery" data-section-link="gallery">界面</a>
+      <a href="#updates" data-section-link="updates">更新</a>
+      <a href="https://github.com/meirl-cn/frameshot-android" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+    <a class="header-cta" href="#download">下载</a>
+    <button class="menu-toggle glass-soft" type="button" aria-label="打开导航菜单" aria-expanded="false" aria-controls="mobile-nav">
+      <span></span>
+      <span></span>
+    </button>
+  </header>
+  <nav class="mobile-nav glass" id="mobile-nav" aria-label="移动端导航">
+    <a href="#features" data-section-link="features">功能</a>
+    <a href="#gallery" data-section-link="gallery">界面预览</a>
+    <a href="#updates" data-section-link="updates">版本更新</a>
+    <a href="https://github.com/meirl-cn/frameshot-android" target="_blank" rel="noopener">GitHub 源码</a>
+    <a class="button button-primary" href="#download">下载 Android 版</a>
+  </nav>
+
+  <main id="main-content" tabindex="-1">
+    <span class="anchor-target" id="top" aria-hidden="true"></span>
+    <section class="hero section-shell">
+      <div class="hero-copy">
+        <div class="version-badge glass-soft">
+          <span class="status-dot"></span>
+          Android 10+ · <span data-version>v1.2.6</span>
+        </div>
+        <h1>给截图加一层，<br><span>刚好合身的外壳。</span></h1>
+        <p class="hero-lead">把截图放进写实手机外框，搭配背景、阴影和 3D 透视。编辑与导出都在本机完成。</p>
+        <div class="hero-actions">
+          <a class="button button-primary" href="https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.6/FrameShot-1.2.6-release.apk" data-download-link>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 18h14"/></svg>
+            下载 Android 版
+          </a>
+          <a class="button button-glass glass-soft" href="https://github.com/meirl-cn/frameshot-android" target="_blank" rel="noopener">
+            查看源码
+          </a>
+        </div>
+        <div class="hero-facts" aria-label="应用特点">
+          <span><strong>本地处理</strong>不上传图片</span>
+          <span><strong>9 类机型</strong>写实外框与平板</span>
+          <span><strong>约 4.9 MB</strong>轻量安装包</span>
+        </div>
+      </div>
+
+      <div class="hero-stage" aria-label="壳图应用界面预览">
+        <div class="showcase-card showcase-about glass-soft">
+          <img src="previews/about.jpg" width="411" height="891" decoding="async" alt="关于页与版本更新入口">
+        </div>
+        <div class="showcase-card showcase-editor glass-soft">
+          <img src="previews/editor.jpg" width="411" height="891" decoding="async" alt="深色编辑器与 3D 倾斜调节">
+        </div>
+        <div class="device-card glass">
+          <div class="device-speaker" aria-hidden="true"></div>
+          <img class="device-screen" src="previews/home.jpg" width="720" height="1600" decoding="async" fetchpriority="high" alt="壳图首页与粉色动漫示例样机">
+        </div>
+        <span class="float-chip chip-local glass-soft">仅在本机处理</span>
+        <span class="float-chip chip-tilt glass-soft">X / Y 双轴倾斜</span>
+      </div>
+    </section>
+
+    <section class="section-shell section-block" id="features">
+      <div class="section-heading reveal">
+        <p class="eyebrow">为截图而做</p>
+        <h2>从原始截图，到可以直接分享的成品。</h2>
+      </div>
+
+      <div class="bento-grid">
+        <article class="feature-card feature-wide glass reveal">
+          <div class="icon-tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h9l3 3v13H6zM9 12h6m-6 4h4"/></svg>
+          </div>
+          <div>
+            <h3>截图自动加壳</h3>
+            <p>读取新保存的系统截图，匹配设备外框并保存成品。授权悬浮窗后，左下角小窗可直接查看、编辑或删除。</p>
+          </div>
+          <span class="feature-tag">后台监听 · 悬浮预览</span>
+        </article>
+
+        <article class="feature-card glass reveal" style="--reveal-delay: 70ms">
+          <div class="icon-tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v14H5zM9 10h6m-6 4h4"/></svg>
+          </div>
+          <h3>9 类设备外框</h3>
+          <p>覆盖 iPhone、小米、OPPO / 一加、vivo / iQOO、华为、三星、Pixel、通用 Android 与平板。</p>
+        </article>
+
+        <article class="feature-card glass reveal" style="--reveal-delay: 140ms">
+          <div class="icon-tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4 5 8v8l7 4 7-4V8zM5 8l7 4 7-4M12 12v8"/></svg>
+          </div>
+          <h3>图片只在本地处理</h3>
+          <p>选择、识别、编辑和导出都在设备上完成，不需要账号，也不会上传图片。</p>
+        </article>
+
+        <article class="feature-card glass reveal" style="--reveal-delay: 70ms">
+          <div class="icon-tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 17 18 7M8 7h4m2 10h3M7 20h10"/></svg>
+          </div>
+          <h3>3D 倾斜与光影</h3>
+          <p>上下、左右双轴倾斜，搭配缩放、旋转、阴影、反光和透明 PNG 导出。</p>
+        </article>
+
+        <article class="feature-card glass reveal" style="--reveal-delay: 140ms">
+          <div class="icon-tile">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4zM8 10h8M8 14h5"/></svg>
+          </div>
+          <h3>批量处理</h3>
+          <p>一次选择最多 20 张图片，共用一套画布与外观参数，逐张显示导出进度。</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="section-shell section-block" id="gallery">
+      <div class="section-heading split-heading reveal">
+        <div>
+          <p class="eyebrow">真实界面</p>
+          <h2>液态玻璃，从导航延伸到每个细节。</h2>
+        </div>
+        <p>支持浅色、深色与动态取色，卡片和弹窗使用同一套折光、透射和按压动画。</p>
+      </div>
+
+      <div class="gallery-grid">
+        <button class="shot-card glass reveal" style="--reveal-delay: 0ms" type="button" data-preview="previews/home.jpg" data-caption="首页 · 液态玻璃导航与示例样机">
+          <img src="previews/home.jpg" width="720" height="1600" alt="壳图首页" loading="lazy" decoding="async">
+          <span>首页</span>
+        </button>
+        <button class="shot-card glass reveal" style="--reveal-delay: 70ms" type="button" data-preview="previews/about.jpg" data-caption="关于 · 应用更新与赞助入口">
+          <img src="previews/about.jpg" width="411" height="891" alt="壳图关于页" loading="lazy" decoding="async">
+          <span>关于与更新</span>
+        </button>
+        <button class="shot-card glass reveal" style="--reveal-delay: 140ms" type="button" data-preview="previews/editor.jpg" data-caption="编辑 · 3D 双轴倾斜调节">
+          <img src="previews/editor.jpg" width="411" height="891" alt="壳图深色编辑器" loading="lazy" decoding="async">
+          <span>编辑器</span>
+        </button>
+        <button class="shot-card glass reveal" style="--reveal-delay: 210ms" type="button" data-preview="previews/settings.jpg" data-caption="设置 · 外观与后台运行选项">
+          <img src="previews/settings.jpg" width="411" height="891" alt="壳图设置页" loading="lazy" decoding="async">
+          <span>设置</span>
+        </button>
+      </div>
+    </section>
+
+    <section class="section-shell section-block" id="updates">
+      <div class="update-panel glass reveal">
+        <div class="update-copy">
+          <p class="eyebrow">应用更新</p>
+          <h2>新版本发布后，客户端会主动提醒。</h2>
+          <p>下载页与 App 共用同一份远程清单。进入前台、每 10 分钟或手动检查时，发现更高的版本号就会展示更新弹窗。</p>
+          <a class="text-link" href="https://raw.githubusercontent.com/meirl-cn/frameshot-android/main/update.json" target="_blank" rel="noopener">查看远程版本清单</a>
+        </div>
+        <div class="release-card glass-soft">
+          <div class="release-heading">
+            <span class="release-dot"></span>
+            <strong>当前版本 <span data-version>v1.2.6</span></strong>
+            <span class="release-code">Code <span data-version-code>9</span></span>
+          </div>
+          <ul class="changelog" id="changelog">
+            <li>新增远程版本检查与更新提示弹窗</li>
+            <li>修复玻璃卡片内部的方形色块</li>
+            <li>恢复首页示例样机并常驻显示系统导航栏</li>
+            <li>优化 Release 启动路径</li>
+          </ul>
+          <div class="release-actions">
+            <a class="button button-primary button-small" href="https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.6/FrameShot-1.2.6-release.apk" data-download-link>前往下载</a>
+            <a class="button button-glass button-small glass-soft" href="https://github.com/meirl-cn/frameshot-android/releases" target="_blank" rel="noopener">历史版本</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section-shell section-block" id="download">
+      <div class="download-panel glass reveal">
+        <div>
+          <p class="eyebrow">立即开始</p>
+          <h2>把下一张截图，装进合适的壳里。</h2>
+          <p>支持 Android 10 及以上系统，安装包约 4.9 MB。</p>
+        </div>
+        <div class="download-actions">
+          <a class="button button-primary" href="https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.6/FrameShot-1.2.6-release.apk" data-download-link>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m0 0 4-4m-4 4-4-4M5 18h14"/></svg>
+            下载 <span data-version>v1.2.6</span>
+          </a>
+          <a class="button button-glass glass-soft" href="https://github.com/meirl-cn/frameshot-android" target="_blank" rel="noopener">GitHub 仓库</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer section-shell">
+    <div class="brand footer-brand">
+      <img src="favicon.svg" alt="" width="32" height="32">
+      <span><strong>壳图</strong><small>FrameShot</small></span>
+    </div>
+    <p>Android 截图加壳工具 · <span id="year">2026</span></p>
+  </footer>
+
+  <dialog class="lightbox glass" id="lightbox" aria-labelledby="lightbox-caption">
+    <button class="lightbox-close" type="button" aria-label="关闭预览">×</button>
+    <img id="lightbox-image" alt="">
+    <p id="lightbox-caption"></p>
+  </dialog>
+
+  <script src="site.js" defer></script>
+</body>
+</html>

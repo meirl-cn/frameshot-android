@@ -4,6 +4,8 @@
 
 当前版本为 **1.2.6**（versionCode 9），最低支持 Android 10。
 
+在线下载页：[https://meirl-cn.github.io/frameshot-android/](https://meirl-cn.github.io/frameshot-android/)
+
 ## 界面预览
 
 <table>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://meirl-cn.github.io/frameshot-android/sitemap.xml
