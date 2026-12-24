@@ -4,6 +4,17 @@
 
 当前版本为 **1.2.6**（versionCode 9），最低支持 Android 10。
 
+## 界面预览
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/previews/home.png" width="240" alt="首页与示例样机"><br><sub>首页 · 液态玻璃导航</sub></td>
+    <td align="center"><img src="docs/previews/about.png" width="240" alt="关于页与版本更新入口"><br><sub>关于 · 远程版本更新</sub></td>
+    <td align="center"><img src="docs/previews/editor.png" width="240" alt="深色编辑器与 3D 倾斜"><br><sub>编辑 · 3D 倾斜</sub></td>
+    <td align="center"><img src="docs/previews/settings.png" width="240" alt="外观与后台设置"><br><sub>设置 · 外观与后台</sub></td>
+  </tr>
+</table>
+
 ## 主要功能
 
 - 内置 iPhone、小米 / 红米、OPPO / 一加、vivo / iQOO、华为 / 荣耀、三星、Pixel、通用 Android 与平板等设备外框
