@@ -1,5 +1,13 @@
 package com.frameshot.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -32,12 +40,15 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +75,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -114,6 +127,7 @@ internal fun EditorScreen(
                     if (showsQuickSaveBar) {
                         QuickSaveBar(
                             entry = session.entry,
+                            automaticSaved = session.automaticWasSaved,
                             enabled = session.photo != null && !session.loading,
                             onSaveDefaultPng = onSaveDefaultPng
                         )
@@ -210,7 +224,12 @@ private fun EditorTopBar(
 }
 
 @Composable
-private fun QuickSaveBar(entry: PhotoEntry, enabled: Boolean, onSaveDefaultPng: () -> Unit) {
+private fun QuickSaveBar(
+    entry: PhotoEntry,
+    automaticSaved: Boolean,
+    enabled: Boolean,
+    onSaveDefaultPng: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     val automatic = entry == PhotoEntry.AUTOMATIC
     Row(
@@ -228,7 +247,11 @@ private fun QuickSaveBar(entry: PhotoEntry, enabled: Boolean, onSaveDefaultPng: 
                 maxLines = 1
             )
             Text(
-                if (automatic) "截图自动加壳" else stringResource(R.string.share_source_screenshot_to_frame),
+                when {
+                    automatic && automaticSaved -> "截图自动加壳 · 成品已保存"
+                    automatic -> "加壳预览尚未保存"
+                    else -> stringResource(R.string.share_source_screenshot_to_frame)
+                },
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onSecondaryContainer,
@@ -243,7 +266,11 @@ private fun QuickSaveBar(entry: PhotoEntry, enabled: Boolean, onSaveDefaultPng: 
             contentPadding = PaddingValues(horizontal = 14.dp)
         ) {
             Text(
-                if (automatic) "另存 PNG" else stringResource(R.string.share_quick_save_default_png),
+                when {
+                    automatic && !automaticSaved -> "保存成品"
+                    automatic -> "另存 PNG"
+                    else -> stringResource(R.string.share_quick_save_default_png)
+                },
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1
@@ -418,8 +445,27 @@ private fun FullScreenPreview(session: EditSession, onClose: () -> Unit) {
     val images = session.images ?: return
     val photo = session.photo ?: return
     val ratio = session.edit.canvasAspect(photo.width, photo.height)
+    val transitionState = remember { MutableTransitionState(false) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val latestOnClose by rememberUpdatedState(onClose)
+    LaunchedEffect(Unit) {
+        transitionState.targetState = true
+    }
+    val closePreview = {
+        if (!closing) {
+            closing = true
+            transitionState.targetState = false
+            scope.launch {
+                snapshotFlow {
+                    transitionState.isIdle && !transitionState.currentState
+                }.first { it }
+                latestOnClose()
+            }
+        }
+    }
     Dialog(
-        onDismissRequest = onClose,
+        onDismissRequest = closePreview,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         FrameShotDialogSystemBars(lightBars = false)
@@ -430,23 +476,42 @@ private fun FullScreenPreview(session: EditSession, onClose: () -> Unit) {
             Box(Modifier.fillMaxSize()) {
                 GlassBackdrop(Modifier.matchParentSize())
                 BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(previewInsets)) {
-                    BoxWithConstraints(
-                        Modifier.fillMaxSize().padding(start = 12.dp, top = 60.dp, end = 12.dp, bottom = 16.dp),
-                        contentAlignment = Alignment.Center,
+                    AnimatedVisibility(
+                        visibleState = transitionState,
+                        modifier = Modifier.fillMaxSize(),
+                        enter = fadeIn(tween(200)) + scaleIn(
+                            initialScale = 0.92f,
+                            animationSpec = spring(
+                                dampingRatio = 0.76f,
+                                stiffness = 340f,
+                            ),
+                        ),
+                        exit = fadeOut(tween(150)) + scaleOut(
+                            targetScale = 0.94f,
+                            animationSpec = tween(150),
+                        ),
                     ) {
-                        val width = minOf(maxWidth - 6.dp, (maxHeight - 6.dp) * ratio).coerceAtLeast(1.dp)
-                        FrameCanvas(
-                            session.edit, images, Modifier.size(width + 6.dp, width / ratio + 6.dp)
-                                .liquidGlass(RoundedCornerShape(20.dp), elevated = true).padding(3.dp)
-                                .clip(RoundedCornerShape(17.dp)),
-                        )
-                    }
-                    GlassIconButton(
-                        onClick = onClose,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
-                            .semantics { contentDescription = "关闭全屏预览" },
-                    ) {
-                        ActionGlyph(EditorAction.CLOSE, Color.White, Modifier.size(22.dp))
+                        Box(Modifier.fillMaxSize()) {
+                            BoxWithConstraints(
+                                Modifier.fillMaxSize()
+                                    .padding(start = 12.dp, top = 60.dp, end = 12.dp, bottom = 16.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                val width = minOf(maxWidth - 6.dp, (maxHeight - 6.dp) * ratio).coerceAtLeast(1.dp)
+                                FrameCanvas(
+                                    session.edit, images, Modifier.size(width + 6.dp, width / ratio + 6.dp)
+                                        .liquidGlass(RoundedCornerShape(20.dp), elevated = true).padding(3.dp)
+                                        .clip(RoundedCornerShape(17.dp)),
+                                )
+                            }
+                            GlassIconButton(
+                                onClick = closePreview,
+                                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
+                                    .semantics { contentDescription = "关闭全屏预览" },
+                            ) {
+                                ActionGlyph(EditorAction.CLOSE, Color.White, Modifier.size(22.dp))
+                            }
+                        }
                     }
                 }
             }

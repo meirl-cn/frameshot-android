@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,7 +56,11 @@ private const val PartialPhotoAccessMessage = "选择允许所有照片才能监
 private const val NotificationOffMessage = "通知已关闭，可在系统设置开启"
 
 @Composable
-internal fun AutoScreenshotControl(modifier: Modifier = Modifier, offerOverlayPermission: Boolean = true) {
+internal fun AutoScreenshotControl(
+    modifier: Modifier = Modifier,
+    offerOverlayPermission: Boolean = true,
+    showWorkflowSettings: Boolean = false,
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val colors = MaterialTheme.colorScheme
@@ -66,6 +71,11 @@ internal fun AutoScreenshotControl(modifier: Modifier = Modifier, offerOverlayPe
     var showSettingsAction by remember { mutableStateOf(false) }
     var permissionAttempted by remember { mutableStateOf(false) }
     var notificationRequestOnly by remember { mutableStateOf(false) }
+    var saveMode by remember { mutableStateOf(AutoScreenshotMonitor.saveMode(context)) }
+    var onlyKeepFramed by remember { mutableStateOf(AutoScreenshotMonitor.onlyKeepFramed(context)) }
+    var fileAccessAllowed by remember {
+        mutableStateOf(AutoScreenshotMonitor.canDeleteOriginalScreenshots(context))
+    }
     val latestPermissionAttempted = rememberUpdatedState(permissionAttempted)
 
     val photoPermission = AutoScreenshotMonitor.permissionName
@@ -137,6 +147,20 @@ internal fun AutoScreenshotControl(modifier: Modifier = Modifier, offerOverlayPe
         }
     }
 
+    val fileAccessLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        fileAccessAllowed = AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)
+    }
+
+    val requestFileAccess: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            openFileAccessSettings(context)
+        } else {
+            fileAccessLauncher.launch(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE))
+        }
+    }
+
     val setMonitoring: (Boolean) -> Unit = { enabled ->
         if (enabled) {
             permissionAttempted = true
@@ -170,6 +194,9 @@ internal fun AutoScreenshotControl(modifier: Modifier = Modifier, offerOverlayPe
                 val notificationReady = notificationsAllowed(context)
                 photoAvailable = photoReady
                 overlayAllowed = Settings.canDrawOverlays(context)
+                saveMode = AutoScreenshotMonitor.saveMode(context)
+                onlyKeepFramed = AutoScreenshotMonitor.onlyKeepFramed(context)
+                fileAccessAllowed = AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)
                 if (latestPermissionAttempted.value) {
                     when {
                         !photoReady && hasPartialPhotoAccess(context) -> {
@@ -259,16 +286,131 @@ internal fun AutoScreenshotControl(modifier: Modifier = Modifier, offerOverlayPe
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = "新截图自动加壳并保存到相册，开启悬浮权限后可立即预览。",
+                    text = when (saveMode) {
+                        AutoScreenshotMode.AUTO_SAVE ->
+                            "自动保存流程：新截图自动加壳并写入相册，可在左下角小窗查看、编辑或删除成品。"
+                        AutoScreenshotMode.PREVIEW_FIRST ->
+                            "预览优先流程：新截图先生成加壳预览，不写入相册；在小窗点保存后才存成品。"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
                 )
+                if (enabled) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            "监听通知可滑动收起，收起后不会反复弹出。"
+                        } else {
+                            "监听期间显示低优先级通知，Android 13 及以上可滑动收起。"
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant.copy(alpha = 0.86f),
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(10.dp))
             GlassSwitch(
                 checked = enabled,
                 onCheckedChange = null,
             )
+        }
+
+        if (showWorkflowSettings) {
+            val keepFramedInteraction = remember { MutableInteractionSource() }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(20.dp),
+                        tone = GlassTone.CLEAR,
+                    )
+                    .padding(10.dp),
+                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp),
+            ) {
+                Text(
+                    text = "新截图处理流程",
+                    modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+                AutoScreenshotMode.entries.forEach { option ->
+                    ScreenshotModeOption(
+                        option = option,
+                        selected = saveMode == option,
+                        onSelect = {
+                            if (saveMode != option) {
+                                AutoScreenshotMonitor.setSaveMode(context, option)
+                                saveMode = option
+                            }
+                        },
+                    )
+                }
+                BackgroundSettingRow(
+                    title = "只保留加壳成品",
+                    description = when {
+                        !onlyKeepFramed -> "系统原截图和加壳成品都会保留"
+                        fileAccessAllowed -> "成品保存成功后删除系统原截图，失败时保留原图"
+                        else -> "保存成功后删除系统原截图；需要文件管理权限"
+                    },
+                    modifier = Modifier
+                        .liquidGlass(
+                            shape = RoundedCornerShape(16.dp),
+                            tone = if (onlyKeepFramed) GlassTone.SELECTED else GlassTone.CLEAR,
+                            interactionSource = keepFramedInteraction,
+                        )
+                        .toggleable(
+                            value = onlyKeepFramed,
+                            interactionSource = keepFramedInteraction,
+                            indication = null,
+                            role = Role.Switch,
+                        ) { enabled ->
+                            AutoScreenshotMonitor.setOnlyKeepFramed(context, enabled)
+                            onlyKeepFramed = enabled
+                        },
+                ) {
+                    GlassSwitch(
+                        checked = onlyKeepFramed,
+                        onCheckedChange = null,
+                    )
+                }
+                if (onlyKeepFramed && !fileAccessAllowed) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .liquidGlass(
+                                shape = RoundedCornerShape(15.dp),
+                                tone = GlassTone.SELECTED,
+                            )
+                            .padding(12.dp),
+                    ) {
+                        Text(
+                            text = "清理系统原截图需要文件管理权限。未授权或删除失败时会保留原截图，加壳成品不受影响。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(9.dp))
+                        GlassButton(
+                            onClick = requestFileAccess,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            tone = GlassTone.ACCENT,
+                        ) {
+                            Text(
+                                text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                                    "开启文件管理权限"
+                                } else {
+                                    "允许写入存储"
+                                },
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
         }
 
         if (monitorState.processing || monitorMessage != null) {
@@ -359,6 +501,61 @@ internal fun AutoScreenshotControl(modifier: Modifier = Modifier, offerOverlayPe
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ScreenshotModeOption(
+    option: AutoScreenshotMode,
+    selected: Boolean,
+    onSelect: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val description = when (option) {
+        AutoScreenshotMode.AUTO_SAVE ->
+            "自动加壳并写入相册，小窗可查看、编辑或删除加壳成品。"
+        AutoScreenshotMode.PREVIEW_FIRST ->
+            "自动加壳但暂不写入相册，小窗点保存后再存成品；未授权悬浮窗时会自动保存避免丢失。"
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                shape = RoundedCornerShape(16.dp),
+                tone = if (selected) GlassTone.SELECTED else GlassTone.CLEAR,
+                interactionSource = interaction,
+            )
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.RadioButton,
+                onClick = onSelect,
+            )
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = option.label,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onSurface,
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = if (selected) "已启用" else "选择",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) colors.primary else colors.onSurfaceVariant,
+        )
     }
 }
 

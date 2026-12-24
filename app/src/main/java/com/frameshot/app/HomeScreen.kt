@@ -14,24 +14,30 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.mandatorySystemGestures
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -40,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,6 +65,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -153,161 +161,195 @@ fun SettingsScreen(
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dynamicColorInteraction = remember { MutableInteractionSource() }
     val dynamicColorEnabled = settings.dynamicColor && supportsDynamicColor
+    var permissionDialogOpen by rememberSaveable { mutableStateOf(false) }
+    val insets = WindowInsets.safeDrawing.union(
+        WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)
+    )
+    val edgePadding = insets.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    val contentPadding = PaddingValues(
+        start = 20.dp + edgePadding.calculateStartPadding(direction),
+        top = 10.dp + edgePadding.calculateTopPadding(),
+        end = 20.dp + edgePadding.calculateEndPadding(direction),
+        bottom = 36.dp + edgePadding.calculateBottomPadding(),
+    )
 
     Box(modifier = modifier.fillMaxSize()) {
-        Column(
+        GlassBackdrop(Modifier.matchParentSize())
+        LazyColumn(
             modifier = Modifier
                 .widthIn(max = 600.dp)
                 .fillMaxWidth()
                 .fillMaxHeight()
-                .align(Alignment.TopCenter)
-                .safeDrawingPadding()
-                .verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, top = 10.dp, end = 20.dp, bottom = 36.dp),
+                .align(Alignment.TopCenter),
+            contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            SettingsHeader(onBack = onBack)
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "外观",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onBackground,
-                )
-                Text(
-                    text = "选择界面明暗与取色方式",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
-                ThemeSelector(settings = settings, onChange = onChange)
+            item {
+                SettingsHeader(onBack = onBack)
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .alpha(if (supportsDynamicColor) 1f else 0.62f)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(24.dp),
-                        tone = if (dynamicColorEnabled) GlassTone.SELECTED else GlassTone.PANEL,
-                        interactionSource = dynamicColorInteraction,
-                    )
-                    .toggleable(
-                        value = settings.dynamicColor,
-                        enabled = supportsDynamicColor,
-                        role = Role.Switch,
-                        interactionSource = dynamicColorInteraction,
-                        indication = null,
-                        onValueChange = { enabled ->
-                            onChange(settings.copy(dynamicColor = enabled))
-                        },
-                    )
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .liquidGlass(
-                            shape = RoundedCornerShape(15.dp),
-                            tone = GlassTone.CLEAR,
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    FrameGlyph(
-                        glyph = Glyph.Palette,
-                        modifier = Modifier.size(23.dp),
-                        tint = if (dynamicColorEnabled) colorScheme.primary else colorScheme.onSurfaceVariant,
-                    )
-                }
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "动态取色",
+                        text = "外观",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = if (supportsDynamicColor) {
-                            "跟随壁纸颜色，让界面更协调"
-                        } else {
-                            "需要 Android 12 或更高版本"
-                        },
+                        text = "选择界面明暗与取色方式",
                         style = MaterialTheme.typography.bodySmall,
                         color = colorScheme.onSurfaceVariant,
                     )
+                    ThemeSelector(settings = settings, onChange = onChange)
                 }
-                Spacer(modifier = Modifier.width(10.dp))
-                GlassSwitch(
-                    checked = settings.dynamicColor,
-                    onCheckedChange = null,
-                    enabled = supportsDynamicColor,
-                )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "自动化",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onBackground,
-                )
-                AutoScreenshotControl(modifier = Modifier.fillMaxWidth(), offerOverlayPermission = false)
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "后台与悬浮窗",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onBackground,
-                )
-                ScreenshotBackgroundSettings(modifier = Modifier.fillMaxWidth())
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .liquidGlass(
-                        shape = RoundedCornerShape(24.dp),
-                        tone = GlassTone.PANEL,
-                    )
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
+            item {
+                Row(
                     modifier = Modifier
-                        .size(42.dp)
+                        .fillMaxWidth()
+                        .alpha(if (supportsDynamicColor) 1f else 0.62f)
                         .liquidGlass(
-                            shape = RoundedCornerShape(14.dp),
-                            tone = GlassTone.CLEAR,
-                        ),
-                    contentAlignment = Alignment.Center,
+                            shape = RoundedCornerShape(24.dp),
+                            tone = if (dynamicColorEnabled) GlassTone.SELECTED else GlassTone.PANEL,
+                            interactionSource = dynamicColorInteraction,
+                        )
+                        .toggleable(
+                            value = settings.dynamicColor,
+                            enabled = supportsDynamicColor,
+                            role = Role.Switch,
+                            interactionSource = dynamicColorInteraction,
+                            indication = null,
+                            onValueChange = { enabled ->
+                                onChange(settings.copy(dynamicColor = enabled))
+                            },
+                        )
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    FrameGlyph(
-                        glyph = Glyph.Shield,
-                        modifier = Modifier.size(21.dp),
-                        tint = colorScheme.primary,
-                    )
-                }
-                Spacer(modifier = Modifier.width(13.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "图片只在本地处理",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colorScheme.onSurface,
-                    )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = "编辑和导出都在此设备完成，无需上传。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .liquidGlass(
+                                shape = RoundedCornerShape(15.dp),
+                                tone = GlassTone.CLEAR,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FrameGlyph(
+                            glyph = Glyph.Palette,
+                            modifier = Modifier.size(23.dp),
+                            tint = if (dynamicColorEnabled) colorScheme.primary else colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(14.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "动态取色",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = if (supportsDynamicColor) {
+                                "跟随壁纸颜色，让界面更协调"
+                            } else {
+                                "需要 Android 12 或更高版本"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(10.dp))
+                    GlassSwitch(
+                        checked = settings.dynamicColor,
+                        onCheckedChange = null,
+                        enabled = supportsDynamicColor,
                     )
                 }
             }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "自动化",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
+                    )
+                    AutoScreenshotControl(
+                        modifier = Modifier.fillMaxWidth(),
+                        offerOverlayPermission = false,
+                        showWorkflowSettings = true,
+                    )
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "后台与悬浮窗",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
+                    )
+                    ScreenshotBackgroundSettings(modifier = Modifier.fillMaxWidth())
+                }
+            }
+
+            item {
+                PermissionAccessCard(onOpen = { permissionDialogOpen = true })
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .liquidGlass(
+                            shape = RoundedCornerShape(24.dp),
+                            tone = GlassTone.PANEL,
+                        )
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(42.dp)
+                            .liquidGlass(
+                                shape = RoundedCornerShape(14.dp),
+                                tone = GlassTone.CLEAR,
+                            ),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FrameGlyph(
+                            glyph = Glyph.Shield,
+                            modifier = Modifier.size(21.dp),
+                            tint = colorScheme.primary,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(13.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "图片只在本地处理",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colorScheme.onSurface,
+                        )
+                        Spacer(modifier = Modifier.height(3.dp))
+                        Text(
+                            text = "编辑和导出都在此设备完成，无需上传。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        if (permissionDialogOpen) {
+            PermissionOnboardingDialog(onDismiss = { permissionDialogOpen = false })
         }
     }
 }
@@ -423,7 +465,7 @@ private fun HeroCard(hero: @Composable (Modifier) -> Unit) {
                 elevated = true,
             ),
     ) {
-        val cardHeight = (maxWidth * 1.12f).coerceIn(356.dp, 420.dp)
+        val cardHeight = (maxWidth * 1.04f).coerceIn(328.dp, 388.dp)
 
         Box(
             modifier = Modifier
@@ -434,7 +476,7 @@ private fun HeroCard(hero: @Composable (Modifier) -> Unit) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(start = 26.dp, top = 20.dp, end = 16.dp, bottom = 10.dp),
+                    .padding(start = 22.dp, top = 20.dp, end = 22.dp, bottom = 10.dp),
             ) {
                 Text(
                     text = "加壳示例",
@@ -901,7 +943,7 @@ private fun ThemeSelector(
     }
 }
 
-private enum class Glyph {
+internal enum class Glyph {
     Settings,
     Back,
     ArrowRight,
@@ -915,10 +957,12 @@ private enum class Glyph {
     Palette,
     Shield,
     ChevronRight,
+    Notification,
+    FloatingWindow,
 }
 
 @Composable
-private fun FrameGlyph(
+internal fun FrameGlyph(
     glyph: Glyph,
     modifier: Modifier = Modifier,
     tint: Color = LocalContentColor.current,
@@ -1162,6 +1206,47 @@ private fun FrameGlyph(
                     line(9f, 18f, unit)
                 }
                 strokePath(chevron)
+            }
+
+            Glyph.Notification -> {
+                val bell = Path().apply {
+                    move(6.1f, 16.8f, unit)
+                    line(7.5f, 15.3f, unit)
+                    line(7.5f, 10.8f, unit)
+                    curve(7.5f, 8.1f, 9.3f, 6.2f, 12f, 6.2f, unit)
+                    curve(14.7f, 6.2f, 16.5f, 8.1f, 16.5f, 10.8f, unit)
+                    line(16.5f, 15.3f, unit)
+                    line(17.9f, 16.8f, unit)
+                    close()
+                }
+                strokePath(bell)
+                line(12f, 3.6f, 12f, 5.1f)
+                val clapper = Path().apply {
+                    move(10.2f, 19.1f, unit)
+                    curve(10.8f, 20.4f, 13.2f, 20.4f, 13.8f, 19.1f, unit)
+                }
+                strokePath(clapper, width = 1.6f * unit)
+            }
+
+            Glyph.FloatingWindow -> {
+                drawRoundRect(
+                    color = tint,
+                    topLeft = point(3f, 4.5f),
+                    size = Size(18f * unit, 15f * unit),
+                    cornerRadius = CornerRadius(3.2f * unit, 3.2f * unit),
+                    style = roundStroke,
+                )
+                drawRoundRect(
+                    color = tint,
+                    topLeft = point(11.6f, 11.4f),
+                    size = Size(6.4f * unit, 4.9f * unit),
+                    cornerRadius = CornerRadius(1.4f * unit, 1.4f * unit),
+                    style = Stroke(
+                        width = 1.5f * unit,
+                        cap = StrokeCap.Round,
+                        join = StrokeJoin.Round,
+                    ),
+                )
             }
         }
     }

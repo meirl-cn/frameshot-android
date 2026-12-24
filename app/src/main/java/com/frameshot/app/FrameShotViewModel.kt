@@ -25,6 +25,10 @@ data class EditSession(
     val entry: PhotoEntry = PhotoEntry.PICKER,
     val index: Int = 0,
     val edit: EditorState = EditorState(),
+    val automaticSource: Uri? = null,
+    val automaticSourceKey: String? = null,
+    val automaticWasSaved: Boolean = false,
+    val automaticSourceCleanup: SourceCleanupResult = SourceCleanupResult.NOT_ATTEMPTED,
     val photo: DecodedImage? = null,
     val loading: Boolean = true,
     val background: Bitmap? = null,
@@ -130,9 +134,19 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
         openPhotos(uris, entry, initialEdit = null)
 
     internal fun openAutomaticScreenshot(screenshot: AutomaticScreenshot) =
-        openPhotos(listOf(screenshot.source), PhotoEntry.AUTOMATIC, screenshot.edit)
+        openPhotos(
+            listOf(screenshot.editSource),
+            PhotoEntry.AUTOMATIC,
+            screenshot.edit,
+            automatic = screenshot,
+        )
 
-    private fun openPhotos(uris: List<Uri>, entry: PhotoEntry, initialEdit: EditorState?) {
+    private fun openPhotos(
+        uris: List<Uri>,
+        entry: PhotoEntry,
+        initialEdit: EditorState?,
+        automatic: AutomaticScreenshot? = null,
+    ) {
         if (progress.value != null) return
         val input = uris.distinct().take(20)
         if (input.isEmpty()) return
@@ -141,15 +155,30 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
         redo.clear()
         continuousStart = null
         input.forEach(files::retainAccess)
-        current.value = EditSession(input, entry)
+        current.value = EditSession(
+            uris = input,
+            entry = entry,
+            automaticSource = automatic?.source,
+            automaticSourceKey = automatic?.sourceKey,
+            automaticWasSaved = automatic?.artwork != null,
+            automaticSourceCleanup = automatic?.sourceCleanup
+                ?: SourceCleanupResult.NOT_ATTEMPTED,
+        )
         loadPhoto(input.first(), PhotoLoad.NEW, initialEdit)
     }
 
     fun closeEditor() {
         if (progress.value != null) return
+        val closing = current.value
         finishEdit()
         stopLoading()
         current.value = null
+        if (closing?.entry == PhotoEntry.AUTOMATIC &&
+            closing.automaticSourceCleanup == SourceCleanupResult.DELETED &&
+            closing.automaticSourceKey != null
+        ) {
+            viewModelScope.launch { files.deleteCachedEditSource(closing.automaticSourceKey) }
+        }
     }
 
     fun selectPhoto(index: Int) {
@@ -266,7 +295,47 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
                     progress.value = ExportProgress(done, total)
                 }
                 if (result.artworks.isNotEmpty()) {
-                    exported.value = result
+                    val app = getApplication<Application>()
+                    val wantsCleanup = session.entry == PhotoEntry.AUTOMATIC &&
+                        AutoScreenshotMonitor.onlyKeepFramed(app) &&
+                        session.automaticSource != null
+                    var cleanup = SourceCleanupResult.NOT_ATTEMPTED
+                    var nextUris = session.uris
+                    if (wantsCleanup) {
+                        if (session.automaticSourceCleanup == SourceCleanupResult.DELETED) {
+                            // The source was already moved to the edit cache (auto-save mode).
+                            cleanup = SourceCleanupResult.DELETED
+                        } else {
+                            // Keep an editable copy before removing the original so later
+                            // exports in this session keep working (preview-first mode).
+                            val cacheKey = session.automaticSourceKey
+                            val cached = if (cacheKey != null && nextUris.isNotEmpty()) {
+                                files.cacheAutomaticEditSource(nextUris.first(), cacheKey)
+                            } else {
+                                null
+                            }
+                            if (cached != null) {
+                                cleanup = files.deleteOriginalScreenshot(session.automaticSource)
+                                if (cleanup == SourceCleanupResult.DELETED) {
+                                    nextUris = listOf(cached)
+                                } else {
+                                    files.deleteCachedEditSource(cacheKey!!)
+                                }
+                            } else {
+                                // Never delete the original without a usable edit copy.
+                                cleanup = SourceCleanupResult.RETAINED_FAILED
+                            }
+                        }
+                    }
+                    current.value = current.value?.takeIf {
+                        it.entry == PhotoEntry.AUTOMATIC &&
+                            it.automaticSource == session.automaticSource
+                    }?.copy(
+                        uris = nextUris,
+                        automaticWasSaved = true,
+                        automaticSourceCleanup = cleanup,
+                    )
+                    exported.value = result.copy(originalCleanup = cleanup)
                     updateStore("图片已保存，相册记录更新失败") { store.addArtworks(result.artworks) }
                 } else {
                     messages.emit("导出失败，请检查图片访问权限和储存空间")

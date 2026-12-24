@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
@@ -129,13 +130,14 @@ internal fun <T> GlassNavigation(
                         indication = null, onClick = { onSelect(item) }
                     )
                 if (horizontalItems) {
-                    Row(
-                        tab.padding(horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp, Alignment.CenterHorizontally)
+                    Column(
+                        tab.padding(horizontal = 8.dp, vertical = 2.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
                         icon(item, ink, iconSize)
-                        GlassTabLabel(label(item), ink, active, horizontalLayout = true)
+                        Spacer(Modifier.height(1.dp))
+                        GlassTabLabel(label(item), ink, active, wideTab = true)
                     }
                 } else {
                     Column(
@@ -153,10 +155,10 @@ internal fun <T> GlassNavigation(
 }
 
 @Composable
-private fun GlassTabLabel(label: String, ink: Color, active: Boolean, horizontalLayout: Boolean = false) {
+private fun GlassTabLabel(label: String, ink: Color, active: Boolean, wideTab: Boolean = false) {
     Text(
-        text = label, color = ink, fontSize = if (horizontalLayout) 13.sp else 10.sp,
-        lineHeight = if (horizontalLayout) 17.sp else 14.sp,
+        text = label, color = ink, fontSize = if (wideTab) 12.sp else 10.sp,
+        lineHeight = 14.sp,
         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
         maxLines = 1, overflow = TextOverflow.Ellipsis
     )

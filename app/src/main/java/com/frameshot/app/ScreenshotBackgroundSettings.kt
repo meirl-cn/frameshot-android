@@ -52,6 +52,20 @@ internal fun openScreenshotOverlaySettings(context: Context) = openSystemSetting
     Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", context.packageName, null),
 ))
 
+internal fun openFileAccessSettings(context: Context) {
+    if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
+        openBackgroundAppDetails(context)
+        return
+    }
+    val packageUri = Uri.fromParts("package", context.packageName, null)
+    val appAccess = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, packageUri)
+    if (runCatching { context.startActivity(appAccess) }.isSuccess) return
+    val allFiles = Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)
+    if (runCatching { context.startActivity(allFiles) }.isFailure) {
+        openBackgroundAppDetails(context)
+    }
+}
+
 private fun openSystemSettings(context: Context, intent: Intent) {
     try {
         context.startActivity(intent)
@@ -103,7 +117,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
     ) {
         BackgroundSettingRow(
             title = "截图悬浮预览",
-            description = "在屏幕左下角查看、编辑或删除加壳成品",
+            description = "在屏幕左下角预览、保存、编辑或删除加壳结果",
             modifier = Modifier
                 .liquidGlass(
                     shape = rowShape,
@@ -176,7 +190,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun BackgroundSettingRow(
+internal fun BackgroundSettingRow(
     title: String,
     description: String,
     modifier: Modifier,

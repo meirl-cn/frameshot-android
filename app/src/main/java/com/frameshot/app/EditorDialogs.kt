@@ -1,10 +1,16 @@
 package com.frameshot.app
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -41,12 +47,18 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,9 +75,22 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+@Stable
+internal class GlassDialogController internal constructor(
+    private val closeAction: (after: (() -> Unit)?) -> Unit,
+) {
+    fun dismiss(after: (() -> Unit)? = null) = closeAction(after)
+}
+
+internal val LocalGlassDialogController = staticCompositionLocalOf {
+    GlassDialogController { }
+}
 
 @Composable
 internal fun FrameShotGlassDialog(
@@ -79,14 +104,38 @@ internal fun FrameShotGlassDialog(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val lightBars = MaterialTheme.colorScheme.background.luminance() > 0.45f
-    var visible by remember { mutableStateOf(false) }
+    val transitionState = remember { MutableTransitionState(false) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val latestOnDismiss by rememberUpdatedState(onDismissRequest)
+    val pendingAfter = remember { mutableStateOf<(() -> Unit)?>(null) }
 
     LaunchedEffect(Unit) {
-        visible = true
+        transitionState.targetState = true
+    }
+
+    val controller = remember(scope, transitionState) {
+        GlassDialogController { after ->
+            if (closing) return@GlassDialogController
+            closing = true
+            pendingAfter.value = after
+            transitionState.targetState = false
+            scope.launch {
+                snapshotFlow {
+                    transitionState.isIdle && !transitionState.currentState
+                }.first { it }
+                try {
+                    pendingAfter.value?.invoke()
+                } finally {
+                    pendingAfter.value = null
+                    latestOnDismiss()
+                }
+            }
+        }
     }
 
     Dialog(
-        onDismissRequest = onDismissRequest,
+        onDismissRequest = { controller.dismiss() },
         properties = DialogProperties(
             dismissOnBackPress = dismissOnBackPress,
             dismissOnClickOutside = dismissOnClickOutside,
@@ -96,18 +145,23 @@ internal fun FrameShotGlassDialog(
     ) {
         val blurred = FrameShotDialogSystemBars(lightBars, blurBehind = true)
         val scrimColor = Color.Black.copy(alpha = if (blurred) 0.19f else 0.32f)
+        val scrimAlpha by animateFloatAsState(
+            targetValue = if (closing) 0f else 1f,
+            animationSpec = tween(durationMillis = if (closing) 150 else 180),
+            label = "Glass dialog scrim",
+        )
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(scrimColor),
+                .background(scrimColor.copy(alpha = scrimColor.alpha * scrimAlpha)),
         ) {
             if (dismissOnClickOutside) {
                 Box(
                     modifier = Modifier
                         .matchParentSize()
-                        .pointerInput(onDismissRequest) {
-                            detectTapGestures(onTap = { onDismissRequest() })
+                        .pointerInput(controller) {
+                            detectTapGestures(onTap = { controller.dismiss() })
                         },
                 )
             }
@@ -128,15 +182,159 @@ internal fun FrameShotGlassDialog(
                 val panelMaxHeight = maxHeight
 
                 AnimatedVisibility(
-                    visible = visible,
+                    visibleState = transitionState,
                     enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
                         scaleIn(
-                            initialScale = 0.92f,
+                            initialScale = 0.86f,
                             animationSpec = spring(
-                                dampingRatio = 0.72f,
-                                stiffness = 380f,
+                                dampingRatio = 0.74f,
+                                stiffness = 360f,
                             ),
                         ),
+                    exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
+                        scaleOut(
+                            targetScale = 0.9f,
+                            animationSpec = tween(
+                                durationMillis = 150,
+                                easing = FastOutSlowInEasing,
+                            ),
+                        ),
+                ) {
+                    CompositionLocalProvider(
+                        LocalGlassDialogController provides controller,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .widthIn(max = maxWidth)
+                                .fillMaxWidth()
+                                .heightIn(max = panelMaxHeight)
+                                .liquidGlass(
+                                    shape = shape,
+                                    tone = GlassTone.PANEL,
+                                    elevated = true,
+                                ),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(contentPadding),
+                                verticalArrangement = Arrangement.spacedBy(14.dp),
+                                horizontalAlignment = horizontalAlignment,
+                                content = content,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Same liquid-glass dialog visuals as [FrameShotGlassDialog], rendered inside the activity's own
+ * edge-to-edge window instead of a separate dialog window. Compose dialog windows are measured to
+ * the app's safe bounds, which would leave the status and navigation bars outside the scrim.
+ */
+@Composable
+internal fun FrameShotOverlayDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    dismissOnBackPress: Boolean = true,
+    dismissOnClickOutside: Boolean = true,
+    maxWidth: Dp = 560.dp,
+    shape: Shape = RoundedCornerShape(30.dp),
+    contentPadding: PaddingValues = PaddingValues(horizontal = 20.dp, vertical = 20.dp),
+    horizontalAlignment: Alignment.Horizontal = Alignment.Start,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val transitionState = remember { MutableTransitionState(false) }
+    var closing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val latestOnDismiss by rememberUpdatedState(onDismissRequest)
+    val pendingAfter = remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(Unit) {
+        transitionState.targetState = true
+    }
+
+    val controller = remember(scope, transitionState) {
+        GlassDialogController { after ->
+            if (closing) return@GlassDialogController
+            closing = true
+            pendingAfter.value = after
+            transitionState.targetState = false
+            scope.launch {
+                snapshotFlow {
+                    transitionState.isIdle && !transitionState.currentState
+                }.first { it }
+                try {
+                    pendingAfter.value?.invoke()
+                } finally {
+                    pendingAfter.value = null
+                    latestOnDismiss()
+                }
+            }
+        }
+    }
+
+    if (dismissOnBackPress) {
+        BackHandler { controller.dismiss() }
+    }
+
+    val scrimAlpha by animateFloatAsState(
+        targetValue = if (closing) 0f else 1f,
+        animationSpec = tween(durationMillis = if (closing) 150 else 180),
+        label = "Overlay dialog scrim",
+    )
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.32f * scrimAlpha)),
+    ) {
+        if (dismissOnClickOutside) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(controller) {
+                        detectTapGestures(onTap = { controller.dismiss() })
+                    },
+            )
+        }
+        val safeInsets = WindowInsets.safeDrawing
+            .union(WindowInsets.ime)
+            .union(
+                WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom),
+            )
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(safeInsets)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            val panelMaxHeight = maxHeight
+            AnimatedVisibility(
+                visibleState = transitionState,
+                enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
+                    scaleIn(
+                        initialScale = 0.86f,
+                        animationSpec = spring(
+                            dampingRatio = 0.74f,
+                            stiffness = 360f,
+                        ),
+                    ),
+                exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
+                    scaleOut(
+                        targetScale = 0.9f,
+                        animationSpec = tween(
+                            durationMillis = 150,
+                            easing = FastOutSlowInEasing,
+                        ),
+                    ),
+            ) {
+                CompositionLocalProvider(
+                    LocalGlassDialogController provides controller,
                 ) {
                     Box(
                         modifier = Modifier
@@ -183,6 +381,7 @@ internal fun ColorDialog(
         onDismissRequest = onDismiss,
         maxWidth = 460.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
         GlassDialogTitle(title)
 
         val previewStart = Color(first ?: startColor)
@@ -219,7 +418,7 @@ internal fun ColorDialog(
 
         DialogButtonRow {
             GlassButton(
-                onClick = onDismiss,
+                onClick = { dialog.dismiss() },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -229,7 +428,11 @@ internal fun ColorDialog(
                 DialogButtonLabel("取消")
             }
             GlassButton(
-                onClick = { onConfirm(requireNotNull(first), second) },
+                onClick = {
+                    dialog.dismiss {
+                        onConfirm(requireNotNull(first), second)
+                    }
+                },
                 enabled = first != null && (endColor == null || second != null),
                 modifier = Modifier
                     .weight(1f)
@@ -281,6 +484,7 @@ internal fun NameDialog(
         onDismissRequest = onDismiss,
         maxWidth = 460.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
         GlassDialogTitle(title)
         GlassTextField(
             value = name,
@@ -291,7 +495,7 @@ internal fun NameDialog(
 
         DialogButtonRow {
             GlassButton(
-                onClick = onDismiss,
+                onClick = { dialog.dismiss() },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -301,7 +505,10 @@ internal fun NameDialog(
                 DialogButtonLabel("取消")
             }
             GlassButton(
-                onClick = { onSave(name.trim()) },
+                onClick = {
+                    val submittedName = name.trim()
+                    dialog.dismiss { onSave(submittedName) }
+                },
                 enabled = name.isNotBlank(),
                 modifier = Modifier
                     .weight(1f)
@@ -334,6 +541,7 @@ internal fun SizeDialog(
         onDismissRequest = onDismiss,
         maxWidth = 460.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
         GlassDialogTitle("自定义画布")
 
         Row(
@@ -364,7 +572,7 @@ internal fun SizeDialog(
 
         DialogButtonRow {
             GlassButton(
-                onClick = onDismiss,
+                onClick = { dialog.dismiss() },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -374,7 +582,11 @@ internal fun SizeDialog(
                 DialogButtonLabel("取消")
             }
             GlassButton(
-                onClick = { onSave(requireNotNull(w), requireNotNull(h)) },
+                onClick = {
+                    dialog.dismiss {
+                        onSave(requireNotNull(w), requireNotNull(h))
+                    }
+                },
                 enabled = valid,
                 modifier = Modifier
                     .weight(1f)
@@ -433,6 +645,7 @@ internal fun ExportDialog(
         onDismissRequest = onDismiss,
         maxWidth = 560.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
         GlassDialogTitle("导出图片")
 
         Text(
@@ -496,7 +709,7 @@ internal fun ExportDialog(
 
         DialogButtonRow {
             GlassButton(
-                onClick = onDismiss,
+                onClick = { dialog.dismiss() },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -507,16 +720,15 @@ internal fun ExportDialog(
             }
             GlassButton(
                 onClick = {
-                    onStart(
-                        ExportOptions(
-                            format = format,
-                            longEdge = longEdge.coerceAtLeast(1),
-                            quality = quality.roundToInt(),
-                            customWidth = width.takeIf { size == ExportSize.EXACT },
-                            customHeight = height.takeIf { size == ExportSize.EXACT },
-                            sourceLongEdge = size == ExportSize.SOURCE,
-                        ),
+                    val options = ExportOptions(
+                        format = format,
+                        longEdge = longEdge.coerceAtLeast(1),
+                        quality = quality.roundToInt(),
+                        customWidth = width.takeIf { size == ExportSize.EXACT },
+                        customHeight = height.takeIf { size == ExportSize.EXACT },
+                        sourceLongEdge = size == ExportSize.SOURCE,
                     )
+                    dialog.dismiss { onStart(options) }
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -531,13 +743,21 @@ internal fun ExportDialog(
 }
 
 @Composable
-internal fun ExportProgressDialog(progress: ExportProgress) {
+internal fun ExportProgressDialog(
+    progress: ExportProgress,
+    visible: Boolean = true,
+    onHidden: () -> Unit = {},
+) {
     FrameShotGlassDialog(
-        onDismissRequest = {},
+        onDismissRequest = onHidden,
         dismissOnBackPress = false,
         dismissOnClickOutside = false,
         maxWidth = 460.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
+        LaunchedEffect(visible) {
+            if (!visible) dialog.dismiss()
+        }
         Text(
             text = "正在保存",
             style = MaterialTheme.typography.headlineSmall,
@@ -576,6 +796,7 @@ internal fun ExportResultDialog(
         onDismissRequest = onDismiss,
         maxWidth = 460.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
         GlassDialogTitle("已保存到相册")
 
         val count = if (saved == 1) {
@@ -583,15 +804,25 @@ internal fun ExportResultDialog(
         } else {
             "已存入 " + saved + " 张图片。"
         }
+        val cleanupText = when (result.originalCleanup) {
+            SourceCleanupResult.DELETED -> "\n系统原截图已按设置清理。"
+            SourceCleanupResult.RETAINED_NO_PERMISSION ->
+                "\n未获得文件管理权限，系统原截图已保留。"
+            SourceCleanupResult.RETAINED_FAILED ->
+                "\n系统原截图未能清理，已保留。"
+            SourceCleanupResult.NOT_ATTEMPTED -> ""
+        }
         Text(
-            text = count + if (result.failed > 0) "\n" + result.failed + " 张导出失败。" else "",
+            text = count +
+                (if (result.failed > 0) "\n" + result.failed + " 张导出失败。" else "") +
+                cleanupText,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         DialogButtonRow {
             GlassButton(
-                onClick = onDismiss,
+                onClick = { dialog.dismiss() },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -601,7 +832,7 @@ internal fun ExportResultDialog(
                 DialogButtonLabel("完成")
             }
             GlassButton(
-                onClick = onShare,
+                onClick = { dialog.dismiss { onShare() } },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),

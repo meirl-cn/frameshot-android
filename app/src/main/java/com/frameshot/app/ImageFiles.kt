@@ -28,6 +28,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import java.io.IOException
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -68,7 +69,15 @@ data class ExportOptions(
 data class ExportResult(
     val artworks: List<Artwork>,
     val failed: Int,
+    val originalCleanup: SourceCleanupResult = SourceCleanupResult.NOT_ATTEMPTED,
 )
+
+enum class SourceCleanupResult {
+    NOT_ATTEMPTED,
+    DELETED,
+    RETAINED_NO_PERMISSION,
+    RETAINED_FAILED,
+}
 
 class ImageFiles(private val context: Context) {
     private val resolver = (context.applicationContext ?: context).contentResolver
@@ -121,6 +130,172 @@ class ImageFiles(private val context: Context) {
     internal suspend fun deleteArtwork(artwork: Artwork) = withContext(Dispatchers.IO) {
         resolver.delete(artwork.uri, null, null)
     }
+
+    internal suspend fun deleteOriginalScreenshot(uri: Uri): SourceCleanupResult =
+        withContext(Dispatchers.IO) {
+            if (!AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)) {
+                return@withContext SourceCleanupResult.RETAINED_NO_PERMISSION
+            }
+            try {
+                if (resolver.delete(uri, null, null) > 0) {
+                    SourceCleanupResult.DELETED
+                } else {
+                    // Nothing was deleted: the screenshot is already gone or still present.
+                    val stillExists = runCatching {
+                        resolver.query(
+                            uri,
+                            arrayOf(MediaStore.Images.Media._ID),
+                            null,
+                            null,
+                            null,
+                        )?.use { it.moveToFirst() }
+                    }.getOrNull()
+                    if (stillExists == true) SourceCleanupResult.RETAINED_FAILED else SourceCleanupResult.DELETED
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: SecurityException) {
+                SourceCleanupResult.RETAINED_NO_PERMISSION
+            } catch (failure: Exception) {
+                Log.w(TAG, "Could not delete original screenshot; keeping it", failure)
+                SourceCleanupResult.RETAINED_FAILED
+            }
+        }
+
+    internal suspend fun renderAutomaticPreview(
+        uri: Uri,
+        state: EditorState,
+        longEdge: Int = 720,
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        var source: DecodedImage? = null
+        var background: Bitmap? = null
+        var customFrame: Bitmap? = null
+        var blurred: Bitmap? = null
+        var output: Bitmap? = null
+        var completed = false
+        try {
+            currentCoroutineContext().ensureActive()
+            val previewLongEdge = longEdge.coerceIn(256, 1024)
+            source = decodeWithOriginalSize(uri, previewLongEdge, 1_600_000)
+            val aspect = state.canvasAspect(source.width, source.height)
+            val outputWidth: Int
+            val outputHeight: Int
+            if (aspect >= 1f) {
+                outputWidth = previewLongEdge
+                outputHeight = (previewLongEdge / aspect).roundToInt().coerceAtLeast(1)
+            } else {
+                outputHeight = previewLongEdge
+                outputWidth = (previewLongEdge * aspect).roundToInt().coerceAtLeast(1)
+            }
+            val outputPixels = (outputWidth.toLong() * outputHeight.toLong())
+                .coerceIn(1L, 1_600_000L)
+                .toInt()
+            when (state.background) {
+                Backdrop.PHOTO -> state.backgroundUri
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { background = decodeWithOriginalSize(Uri.parse(it), previewLongEdge, outputPixels).bitmap }
+                Backdrop.BLUR -> blurred = FrameRenderer.blurSource(source.bitmap, state.blur)
+                else -> Unit
+            }
+            if (state.template == DeviceTemplate.CUSTOM) {
+                state.customFrameUri
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let {
+                        customFrame = decodeWithOriginalSize(
+                            Uri.parse(it),
+                            previewLongEdge,
+                            outputPixels,
+                        ).bitmap
+                    }
+            }
+            currentCoroutineContext().ensureActive()
+            output = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+            FrameRenderer.draw(
+                canvas = Canvas(output),
+                width = outputWidth.toFloat(),
+                height = outputHeight.toFloat(),
+                state = state,
+                images = RenderInput(
+                    source = source.bitmap,
+                    background = background,
+                    customFrame = customFrame,
+                    blurredSource = blurred,
+                    deviceFrames = deviceFrames,
+                ),
+            )
+            completed = true
+            output
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (outOfMemory: OutOfMemoryError) {
+            Log.w(TAG, "Not enough memory to render automatic preview", outOfMemory)
+            null
+        } catch (failure: Exception) {
+            Log.w(TAG, "Could not render automatic preview", failure)
+            null
+        } finally {
+            if (!completed) output?.recycle()
+            listOfNotNull(
+                blurred,
+                customFrame,
+                background,
+                source?.bitmap,
+            ).distinct().forEach { bitmap ->
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+    }
+
+    internal suspend fun cacheAutomaticEditSource(uri: Uri, sourceKey: String): Uri? =
+        withContext(Dispatchers.IO) {
+            val key = cacheFileKey(sourceKey)
+            if (key.isEmpty()) return@withContext null
+            val directory = File(context.cacheDir, AUTOMATIC_SOURCE_CACHE_DIR)
+            val target = File(directory, "$key.source")
+            try {
+                directory.mkdirs()
+                if (!target.isFile || target.length() == 0L) {
+                    val temporary = File(directory, "$key.tmp")
+                    val copied = runCatching {
+                        resolver.openInputStream(uri)?.use { input ->
+                            temporary.outputStream().use { output -> input.copyTo(output) }
+                        } != null
+                    }.getOrDefault(false)
+                    if (!copied || temporary.length() == 0L) {
+                        temporary.delete()
+                        return@withContext null
+                    }
+                    if (target.exists()) target.delete()
+                    if (!temporary.renameTo(target)) {
+                        temporary.copyTo(target, overwrite = true)
+                        temporary.delete()
+                    }
+                }
+                target.setLastModified(System.currentTimeMillis())
+                directory.listFiles()
+                    ?.filter { it != target && it.isFile }
+                    ?.sortedByDescending(File::lastModified)
+                    ?.drop(MAX_CACHED_EDIT_SOURCES - 1)
+                    ?.forEach(File::delete)
+                Uri.fromFile(target)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                Log.w(TAG, "Could not cache original screenshot for editing", failure)
+                null
+            }
+        }
+
+    internal suspend fun deleteCachedEditSource(sourceKey: String) = withContext(Dispatchers.IO) {
+        val key = cacheFileKey(sourceKey)
+        if (key.isEmpty()) return@withContext
+        runCatching {
+            File(File(context.cacheDir, AUTOMATIC_SOURCE_CACHE_DIR), "$key.source").delete()
+        }
+    }
+
+    private fun cacheFileKey(sourceKey: String): String =
+        sourceKey.replace(Regex("[^A-Za-z0-9._-]"), "_").take(96)
 
     /**
      * Decodes [uri] into a software ARGB bitmap bounded by both [longEdge] and [maxPixels].
@@ -197,6 +372,8 @@ class ImageFiles(private val context: Context) {
         private const val MAX_EXPORT_DIMENSION = 12_000
         private const val MAX_EXPORT_PIXELS = 24_000_000L
         private const val SOURCE_LONG_EDGE_LIMIT = 4096
+        private const val AUTOMATIC_SOURCE_CACHE_DIR = "automatic_edit_sources"
+        private const val MAX_CACHED_EDIT_SOURCES = 8
     }
 
     private fun validateOptions(options: ExportOptions) {

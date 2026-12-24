@@ -9,6 +9,7 @@ import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.database.ContentObserver
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -41,6 +42,8 @@ class AutoScreenshotService : Service() {
     private var observing = false
     private var startedAt = 0L
     private var incompleteScans = 0
+    @Volatile private var previewVisible = false
+    @Volatile private var notificationDismissed = false
     private val attempts = mutableMapOf<String, Int>()
     private val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
         override fun onChange(selfChange: Boolean, uri: Uri?) { changes.trySend(Unit) }
@@ -49,6 +52,15 @@ class AutoScreenshotService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        rescanRequester = { changes.trySend(Unit) }
+        if (intent?.action == ACTION_NOTIFICATION_DISMISSED) {
+            notificationDismissed = true
+            if (!observing) {
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            return START_STICKY
+        }
         if (intent?.action == ACTION_STOP) {
             AutoScreenshotMonitor.stop(this)
             return START_NOT_STICKY
@@ -59,13 +71,28 @@ class AutoScreenshotService : Service() {
             return START_NOT_STICKY
         }
         createChannel()
-        val notification = notification("新截图会自动加壳并保存到相册")
+        val mode = AutoScreenshotMonitor.saveMode(this)
+        val configRefresh = intent?.action == ACTION_SCREENSHOT_CONFIG_CHANGED && observing
+        if (configRefresh) {
+            // Keep the live processing state; only refresh the idle message.
+            if (!AutoScreenshotMonitor.state.value.processing) {
+                AutoScreenshotMonitor.update(
+                    AutoScreenshotState(enabled = true, message = mode.waitingMessage()),
+                )
+                pushNotification(mode.waitingMessage())
+            }
+            return START_STICKY
+        }
+        val notification = notification(mode.waitingMessage())
         if (Build.VERSION.SDK_INT >= 34) {
             startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
         AutoScreenshotMonitor.serviceStarted()
+        AutoScreenshotMonitor.update(
+            AutoScreenshotState(enabled = true, message = mode.waitingMessage()),
+        )
         if (!observing) {
             startedAt = preferences.getLong("startedAt", System.currentTimeMillis())
             contentResolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, observer)
@@ -97,15 +124,23 @@ class AutoScreenshotService : Service() {
         val rows = recentImages()
         var needsRetry = false
         var latestPreview: AutomaticScreenshot? = null
+        var latestPreviewBitmap: Bitmap? = null
         val preferences = AutoScreenshotMonitor.preferences(this)
         val completed = preferences.getStringSet("completed", emptySet()).orEmpty().toMutableSet()
-        for (candidate in rows) {
+        val configuredMode = AutoScreenshotMonitor.saveMode(this)
+        val onlyKeepFramed = AutoScreenshotMonitor.onlyKeepFramed(this)
+        for (candidate in rows.asReversed()) {
             if (!preferences.getBoolean("enabled", false)) return
             val key = "${candidate.id}_${candidate.dateAddedSeconds}"
             if (key in completed || (attempts[key] ?: 0) >= 3) continue
             if (!isNewScreenshot(candidate, startedAt)) {
                 if (candidate.pending || candidate.width <= 0 || candidate.size <= 0) needsRetry = true
                 continue
+            }
+            if (configuredMode == AutoScreenshotMode.PREVIEW_FIRST && previewVisible && canShowScreenshotPreview()) {
+                // A draft is already waiting for the user. Keep newer captures queued
+                // and surface them after that draft is resolved or closed.
+                break
             }
             val uri = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, candidate.id)
             AutoScreenshotMonitor.update(AutoScreenshotState(enabled = true, processing = true, message = "正在为新截图加壳"))
@@ -117,15 +152,93 @@ class AutoScreenshotService : Service() {
                     offsetX = 0f, offsetY = 0f, scale = 1f, rotation = 0f, tiltX = 0f, tiltY = 0f,
                     ratio = CanvasRatio.AUTO,
                 )
-                val artwork = files.exportAutomatic(uri, edit, key)
-                store.addArtworks(listOf(artwork))
-                completed += key
-                val recorded = preferences.edit().putStringSet("completed", completed.newestKeys()).commit()
-                if (recorded && candidate.dateAddedSeconds >= System.currentTimeMillis() / 1000L - 30L) {
-                    latestPreview = AutomaticScreenshot(uri, edit, artwork)
+                val previewAvailable = canShowScreenshotPreview()
+                val effectiveMode = if (configuredMode == AutoScreenshotMode.PREVIEW_FIRST && previewAvailable) {
+                    AutoScreenshotMode.PREVIEW_FIRST
+                } else {
+                    AutoScreenshotMode.AUTO_SAVE
+                }
+                val latest = effectiveMode == AutoScreenshotMode.PREVIEW_FIRST ||
+                    candidate.dateAddedSeconds >= System.currentTimeMillis() / 1000L - 30L
+                var statusMessage: String
+                var previewFirstProcessed = false
+                if (effectiveMode == AutoScreenshotMode.PREVIEW_FIRST) {
+                    val thumbnail = files.renderAutomaticPreview(uri, edit)
+                        ?: throw IllegalStateException("Preview rendering returned no image")
+                    completed += key
+                    val recorded = preferences.edit()
+                        .putStringSet("completed", completed.newestKeys())
+                        .commit()
+                    if (!recorded) {
+                        completed -= key
+                        thumbnail.recycle()
+                        throw IllegalStateException("Could not persist automatic preview state")
+                    }
+                    latestPreview = AutomaticScreenshot(
+                        source = uri,
+                        edit = edit,
+                        artwork = null,
+                        sourceKey = key,
+                        mode = AutoScreenshotMode.PREVIEW_FIRST,
+                    )
+                    latestPreviewBitmap = thumbnail
+                    previewFirstProcessed = true
+                    statusMessage = "新截图已生成加壳预览，尚未写入相册"
+                } else {
+                    val artwork = files.exportAutomatic(uri, edit, key)
+                    runCatching { store.addArtworks(listOf(artwork)) }
+                        .onFailure { Log.w(TAG, "Could not record automatic artwork", it) }
+                    var editSource = uri
+                    var cleanup = SourceCleanupResult.NOT_ATTEMPTED
+                    if (onlyKeepFramed) {
+                        if (!AutoScreenshotMonitor.canDeleteOriginalScreenshots(this@AutoScreenshotService)) {
+                            cleanup = SourceCleanupResult.RETAINED_NO_PERMISSION
+                        } else {
+                            val cachedSource = files.cacheAutomaticEditSource(uri, key)
+                            if (cachedSource != null) {
+                                cleanup = files.deleteOriginalScreenshot(uri)
+                                if (cleanup == SourceCleanupResult.DELETED) {
+                                    editSource = cachedSource
+                                } else {
+                                    files.deleteCachedEditSource(key)
+                                }
+                            } else {
+                                cleanup = SourceCleanupResult.RETAINED_FAILED
+                            }
+                        }
+                    }
+                    completed += key
+                    val recorded = preferences.edit()
+                        .putStringSet("completed", completed.newestKeys())
+                        .commit()
+                    if (recorded && latest && latestPreview == null) {
+                        latestPreview = AutomaticScreenshot(
+                            source = uri,
+                            edit = edit,
+                            artwork = artwork,
+                            sourceKey = key,
+                            mode = AutoScreenshotMode.AUTO_SAVE,
+                            editSource = editSource,
+                            sourceCleanup = cleanup,
+                        )
+                    }
+                    statusMessage = when {
+                        configuredMode == AutoScreenshotMode.PREVIEW_FIRST ->
+                            "无法显示悬浮预览，已自动保存到相册"
+                        cleanup == SourceCleanupResult.DELETED ->
+                            "新截图已加壳并保存，系统原截图已清理"
+                        cleanup == SourceCleanupResult.RETAINED_NO_PERMISSION ->
+                            "已加壳并保存，原截图保留（需文件管理权限）"
+                        cleanup == SourceCleanupResult.RETAINED_FAILED ->
+                            "已加壳并保存，原截图未能删除，已保留"
+                        else -> "新截图已加壳并保存到 Pictures/FrameShot"
+                    }
                 }
                 attempts.remove(key)
-                status("新截图已加壳并保存到 Pictures/FrameShot")
+                status(statusMessage)
+                // Keep at most one preview-first draft open; older captures stay unprocessed
+                // and are surfaced after this overlay closes instead of being silently lost.
+                if (previewFirstProcessed) break
             } catch (failure: CancellationException) {
                 throw failure
             } catch (failure: SecurityException) {
@@ -138,7 +251,7 @@ class AutoScreenshotService : Service() {
                 Log.w(TAG, "Automatic screenshot export failed for ${candidate.id}", failure)
             }
         }
-        latestPreview?.let(::showPreview)
+        latestPreview?.let { showPreview(it, latestPreviewBitmap) }
         incompleteScans = if (needsRetry) incompleteScans + 1 else 0
         if (needsRetry && incompleteScans <= 5) {
             delay(900)
@@ -146,21 +259,74 @@ class AutoScreenshotService : Service() {
         }
     }
 
-    private fun showPreview(screenshot: AutomaticScreenshot) {
-        if (!canShowScreenshotPreview()) return
+    private fun showPreview(screenshot: AutomaticScreenshot, thumbnailOverride: Bitmap? = null) {
         previewJob?.cancel()
+        previewVisible = true
         previewJob = scope.launch {
-            val thumbnail = files.decodeForDisplay(screenshot.artwork.uri, longEdge = 480)?.bitmap
+            val thumbnail = thumbnailOverride ?: screenshot.artwork?.let {
+                files.decodeForDisplay(it.uri, longEdge = 480)?.bitmap
+            }
+            var attached = false
             withContext(Dispatchers.Main) {
-                val overlay = previewOverlay ?: ScreenshotPreviewOverlay(this@AutoScreenshotService, scope) { artwork ->
-                    withContext(NonCancellable) {
-                        files.deleteArtwork(artwork)
-                        store.removeArtwork(artwork.uri)
-                    }
-                }.also { previewOverlay = it }
-                overlay.show(screenshot, thumbnail)
+                val overlay = previewOverlay ?: ScreenshotPreviewOverlay(
+                    context = this@AutoScreenshotService,
+                    scope = scope,
+                    onSave = { draft -> saveDraft(draft) },
+                    onDeleteOutput = { saved ->
+                        withContext(NonCancellable) {
+                            saved.artwork?.let { artwork ->
+                                files.deleteArtwork(artwork)
+                                store.removeArtwork(artwork.uri)
+                            }
+                            files.deleteCachedEditSource(saved.sourceKey)
+                        }
+                    },
+                    onDiscardDraft = { draft ->
+                        files.deleteCachedEditSource(draft.sourceKey)
+                        status("已丢弃加壳预览，系统原截图已保留")
+                    },
+                    onDismissed = { rescan ->
+                        previewVisible = false
+                        if (rescan) changes.trySend(Unit)
+                    },
+                ).also { previewOverlay = it }
+                attached = overlay.show(screenshot, thumbnail)
+                previewVisible = overlay.isShowing
+            }
+            if (!attached) {
+                previewVisible = false
+                if (screenshot.mode == AutoScreenshotMode.PREVIEW_FIRST) {
+                    runCatching { saveDraft(screenshot) }
+                        .onSuccess { status("无法显示悬浮预览，已自动保存到相册") }
+                        .onFailure { Log.w(TAG, "Fallback save of preview draft failed", it) }
+                } else {
+                    thumbnail?.takeIf { !it.isRecycled }?.recycle()
+                }
             }
         }
+    }
+
+    private suspend fun saveDraft(screenshot: AutomaticScreenshot): AutomaticSaveResult {
+        val artwork = files.exportAutomatic(screenshot.source, screenshot.edit, screenshot.sourceKey)
+        runCatching { store.addArtworks(listOf(artwork)) }
+            .onFailure { Log.w(TAG, "Could not record saved preview", it) }
+        val cleanup = if (AutoScreenshotMonitor.onlyKeepFramed(this)) {
+            files.deleteOriginalScreenshot(screenshot.source)
+        } else {
+            SourceCleanupResult.NOT_ATTEMPTED
+        }
+        status(
+            when (cleanup) {
+                SourceCleanupResult.DELETED -> "加壳成品已保存，系统原截图已清理"
+                SourceCleanupResult.RETAINED_NO_PERMISSION ->
+                    "加壳成品已保存，原截图保留（需文件管理权限）"
+                SourceCleanupResult.RETAINED_FAILED ->
+                    "加壳成品已保存，原截图未能删除，已保留"
+                SourceCleanupResult.NOT_ATTEMPTED ->
+                    "加壳成品已保存到 Pictures/FrameShot"
+            },
+        )
+        return AutomaticSaveResult(artwork, cleanup)
     }
 
     private fun recentImages(): List<ScreenshotCandidate> {
@@ -206,7 +372,20 @@ class AutoScreenshotService : Service() {
 
     private fun status(message: String) {
         AutoScreenshotMonitor.update(AutoScreenshotState(enabled = true, message = message))
-        getSystemService(NotificationManager::class.java).notify(NOTIFICATION_ID, notification(message))
+        pushNotification(message)
+    }
+
+    private fun pushNotification(message: String) {
+        // On Android 13+ the monitoring notice can be swiped away. Once dismissed, keep the
+        // service running quietly instead of popping the notice back on every status update.
+        if (notificationDismissed) return
+        val manager = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            manager.activeNotifications.none { it.id == NOTIFICATION_ID && it.packageName == packageName }
+        ) {
+            return
+        }
+        manager.notify(NOTIFICATION_ID, notification(message))
     }
 
     private fun createChannel() {
@@ -226,21 +405,27 @@ class AutoScreenshotService : Service() {
             this, 4202, Intent(this, AutoScreenshotService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+        val dismissed = PendingIntent.getService(
+            this, 4203,
+            Intent(this, AutoScreenshotService::class.java).setAction(ACTION_NOTIFICATION_DISMISSED),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_tile_frameshot)
             .setContentTitle("壳图 · 截图自动加壳")
             .setContentText(message)
             .setContentIntent(open)
-            .setOngoing(true)
+            .setDeleteIntent(dismissed)
             .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "停止监听", stop).build())
             .build()
     }
 
     override fun onDestroy() {
+        rescanRequester = null
         if (observing) contentResolver.unregisterContentObserver(observer)
         scope.cancel()
-        previewOverlay?.dismiss(animated = false)
+        previewOverlay?.dismiss(animated = false, rescan = false)
         changes.close()
         AutoScreenshotMonitor.serviceStopped()
         super.onDestroy()
@@ -250,10 +435,18 @@ class AutoScreenshotService : Service() {
         { it.substringAfter('_').toLongOrNull() }, { it.substringBefore('_').toLongOrNull() },
     )).takeLast(512).toSet()
 
-    private companion object {
+    companion object {
+        @Volatile private var rescanRequester: (() -> Unit)? = null
+
+        internal fun requestRescan() {
+            rescanRequester?.invoke()
+        }
+
         const val CHANNEL_ID = "frameshot_auto_screenshot"
         const val NOTIFICATION_ID = 4200
         const val ACTION_STOP = "com.frameshot.app.action.STOP_AUTO_SCREENSHOT"
+        const val ACTION_NOTIFICATION_DISMISSED =
+            "com.frameshot.app.action.NOTIFICATION_DISMISSED"
         const val TAG = "FrameShotAuto"
     }
 }

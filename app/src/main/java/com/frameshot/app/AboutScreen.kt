@@ -112,10 +112,9 @@ internal fun AboutScreen(
     contentPadding: PaddingValues,
     updateState: UpdateUiState = UpdateUiState(),
     onCheckUpdate: () -> Unit = {},
+    onOpenSponsor: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var sponsorDialogOpen by rememberSaveable { mutableStateOf(false) }
-
     Box(
         modifier = modifier.fillMaxSize(),
     ) {
@@ -142,17 +141,13 @@ internal fun AboutScreen(
             }
             item {
                 SponsorCard(
-                    onClick = { sponsorDialogOpen = true },
+                    onClick = onOpenSponsor,
                 )
             }
             item {
                 ProductInfoSection()
             }
         }
-    }
-
-    if (sponsorDialogOpen) {
-        SponsorDialog(onDismiss = { sponsorDialogOpen = false })
     }
 }
 
@@ -491,7 +486,7 @@ private fun SponsorCard(onClick: () -> Unit) {
 }
 
 @Composable
-private fun SponsorDialog(onDismiss: () -> Unit) {
+internal fun SponsorOverlayDialog(onDismiss: () -> Unit) {
     val appContext = LocalContext.current.applicationContext
     val wechatImage = remember(appContext) {
         loadSponsorQr(appContext, SponsorWechatAsset)
@@ -507,27 +502,29 @@ private fun SponsorDialog(onDismiss: () -> Unit) {
     val enlargedCode = codes.firstOrNull {
         it.method.name == enlargedMethodName && it.image != null
     }
-    FrameShotGlassDialog(
-        onDismissRequest = {
-            if (enlargedMethodName != null) {
-                enlargedMethodName = null
-            } else {
-                onDismiss()
-            }
-        },
-        maxWidth = if (enlargedCode != null) 560.dp else 440.dp,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        if (enlargedCode != null) {
+    if (enlargedCode != null) {
+        FrameShotOverlayDialog(
+            onDismissRequest = { enlargedMethodName = null },
+            maxWidth = 560.dp,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val dialog = LocalGlassDialogController.current
             SponsorEnlargedQrContent(
                 code = enlargedCode,
-                onClose = onDismiss,
+                onClose = { dialog.dismiss() },
             )
-        } else {
+        }
+    } else {
+        FrameShotOverlayDialog(
+            onDismissRequest = onDismiss,
+            maxWidth = 440.dp,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            val dialog = LocalGlassDialogController.current
             SponsorQrPickerContent(
                 codes = codes,
                 onEnlarge = { enlargedMethodName = it.name },
-                onDismiss = onDismiss,
+                onDismiss = { dialog.dismiss() },
             )
         }
     }

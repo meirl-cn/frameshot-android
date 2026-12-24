@@ -6,8 +6,14 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Environment
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+internal enum class AutoScreenshotMode(val label: String) {
+    PREVIEW_FIRST("预览优先"),
+    AUTO_SAVE("自动保存"),
+}
 
 data class AutoScreenshotState(
     val enabled: Boolean = false,
@@ -27,6 +33,37 @@ object AutoScreenshotMonitor {
 
     fun hasReadPermission(context: Context): Boolean =
         context.checkSelfPermission(permissionName) == PackageManager.PERMISSION_GRANTED
+
+    internal fun saveMode(context: Context): AutoScreenshotMode =
+        preferences(context).getString(SaveModeKey, null)
+            ?.let { stored -> AutoScreenshotMode.entries.firstOrNull { it.name == stored } }
+            ?: AutoScreenshotMode.AUTO_SAVE
+
+    internal fun setSaveMode(context: Context, mode: AutoScreenshotMode) {
+        if (saveMode(context) == mode) return
+        preferences(context).edit().putString(SaveModeKey, mode.name).apply()
+        if (current.value.enabled && !current.value.processing) {
+            current.value = current.value.copy(message = mode.waitingMessage())
+        }
+        notifyServiceConfigurationChanged(context)
+    }
+
+    internal fun onlyKeepFramed(context: Context): Boolean =
+        preferences(context).getBoolean(OnlyKeepFramedKey, false)
+
+    internal fun setOnlyKeepFramed(context: Context, enabled: Boolean) {
+        if (onlyKeepFramed(context) == enabled) return
+        preferences(context).edit().putBoolean(OnlyKeepFramedKey, enabled).apply()
+        notifyServiceConfigurationChanged(context)
+    }
+
+    internal fun canDeleteOriginalScreenshots(context: Context): Boolean = when {
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.R ->
+            Environment.isExternalStorageManager()
+        else -> context.checkSelfPermission(
+            android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
 
     fun start(context: Context): Boolean {
         if (!hasReadPermission(context)) {
@@ -79,6 +116,16 @@ object AutoScreenshotMonitor {
         }
     }
 
+    private fun notifyServiceConfigurationChanged(context: Context) {
+        if (!running || !preferences(context).getBoolean("enabled", false)) return
+        runCatching {
+            context.startService(
+                Intent(context, AutoScreenshotService::class.java)
+                    .setAction(ACTION_SCREENSHOT_CONFIG_CHANGED),
+            )
+        }
+    }
+
     internal fun update(value: AutoScreenshotState) { current.value = value }
 
     internal fun serviceStarted() {
@@ -111,6 +158,18 @@ object AutoScreenshotMonitor {
     internal fun preferences(context: Context) =
         context.getSharedPreferences("frameshot_screenshot_monitor", Context.MODE_PRIVATE)
 }
+
+internal fun AutoScreenshotMode.waitingMessage(): String = when (this) {
+    AutoScreenshotMode.PREVIEW_FIRST ->
+        "预览优先：新截图先显示加壳预览，点保存后写入相册"
+    AutoScreenshotMode.AUTO_SAVE ->
+        "自动保存：新截图自动加壳并保存到相册"
+}
+
+internal const val ACTION_SCREENSHOT_CONFIG_CHANGED =
+    "com.frameshot.app.action.SCREENSHOT_CONFIG_CHANGED"
+private const val SaveModeKey = "saveMode"
+private const val OnlyKeepFramedKey = "onlyKeepFramed"
 
 class ScreenshotBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {

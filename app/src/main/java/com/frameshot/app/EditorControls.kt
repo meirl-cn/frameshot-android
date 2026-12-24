@@ -207,7 +207,6 @@ private fun BackgroundControls(edit: EditorState, model: FrameShotViewModel, onP
             endColor = if (gradient) edit.gradientEnd else null,
             onDismiss = { colors = false },
             onConfirm = { start, end ->
-                colors = false
                 model.edit { if (end != null) it.copy(gradientStart = start, gradientEnd = end) else it.copy(color = start) }
             }
         )
@@ -338,7 +337,6 @@ private fun DeviceControls(
         }
     }
     if (addColor) ColorDialog("机身颜色", edit.frameColor, onDismiss = { addColor = false }) { start, _ ->
-        addColor = false
         model.edit { it.copy(frameColor = start) }
     }
 }
@@ -451,12 +449,10 @@ private fun PresetControls(session: EditSession, model: FrameShotViewModel, pres
         }
     }
     if (create) NameDialog("保存模板", "", { create = false }) {
-        create = false
         model.savePreset(it)
     }
     rename?.let { preset ->
         NameDialog("重命名模板", preset.name, { rename = null }) {
-            rename = null
             model.changePreset(preset.copy(name = it))
         }
     }
@@ -510,7 +506,6 @@ private fun CanvasControls(edit: EditorState, model: FrameShotViewModel) {
     Parameter("留白", edit.padding, 0f..0.6f, model, ::percent) { state, value -> state.copy(padding = value) }
     GlassActionButton("居中对齐", onClick = { model.edit { it.copy(offsetX = 0f, offsetY = 0f) } })
     if (sizeDialog) SizeDialog(edit.canvasWidth, edit.canvasHeight, { sizeDialog = false }) { width, height ->
-        sizeDialog = false
         model.edit { it.copy(ratio = CanvasRatio.CUSTOM, canvasWidth = width, canvasHeight = height) }
     }
 }
@@ -539,7 +534,6 @@ private fun ShadowControls(edit: EditorState, model: FrameShotViewModel) {
         Text("阴影颜色", fontWeight = FontWeight.SemiBold)
     }
     if (colors) ColorDialog("阴影颜色", edit.shadowColor, onDismiss = { colors = false }) { start, _ ->
-        colors = false
         model.edit { it.copy(shadowColor = start) }
     }
 }

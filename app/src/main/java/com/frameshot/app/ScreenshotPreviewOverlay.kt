@@ -55,7 +55,20 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
-internal data class AutomaticScreenshot(val source: Uri, val edit: EditorState, val artwork: Artwork)
+internal data class AutomaticSaveResult(
+    val artwork: Artwork,
+    val originalCleanup: SourceCleanupResult,
+)
+
+internal data class AutomaticScreenshot(
+    val source: Uri,
+    val edit: EditorState,
+    val artwork: Artwork?,
+    val sourceKey: String,
+    val mode: AutoScreenshotMode,
+    val editSource: Uri = source,
+    val sourceCleanup: SourceCleanupResult = SourceCleanupResult.NOT_ATTEMPTED,
+)
 
 internal data class ScreenshotPreviewRequest(val screenshot: AutomaticScreenshot, val edit: Boolean)
 
@@ -80,18 +93,43 @@ internal fun Context.canShowScreenshotPreview(): Boolean = Settings.canDrawOverl
 internal class ScreenshotPreviewOverlay(
     private val context: Context,
     private val scope: CoroutineScope,
-    private val onDelete: suspend (Artwork) -> Unit,
+    private val onSave: suspend (AutomaticScreenshot) -> AutomaticSaveResult,
+    private val onDeleteOutput: suspend (AutomaticScreenshot) -> Unit,
+    private val onDiscardDraft: suspend (AutomaticScreenshot) -> Unit = {},
+    private val onDismissed: (rescan: Boolean) -> Unit = {},
 ) {
     private val windows = context.getSystemService(WindowManager::class.java)
     private val accessibility = context.getSystemService(AccessibilityManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private val timeout = Runnable { dismiss() }
+    private val timeout = Runnable {
+        val root = card ?: return@Runnable
+        val draft = activeDraft
+        if (draftPending && draft != null) {
+            // An unanswered preview-first draft quietly folds away; the original stays put.
+            draftPending = false
+            scope.launch(Dispatchers.Main.immediate) {
+                runCatching { onDiscardDraft(draft) }
+                if (card === root) dismiss()
+            }
+        } else {
+            dismiss()
+        }
+    }
     private var card: View? = null
     private var closing = false
+    private var persistentPreview = false
+    private var draftPending = false
+    private var activeDraft: AutomaticScreenshot? = null
 
-    fun show(screenshot: AutomaticScreenshot, thumbnail: Bitmap?) {
-        if (!context.canShowScreenshotPreview()) return
-        dismiss(animated = false)
+    val isShowing: Boolean
+        get() = card != null && !closing
+
+    fun show(screenshot: AutomaticScreenshot, thumbnail: Bitmap?): Boolean {
+        if (!context.canShowScreenshotPreview()) return false
+        dismiss(animated = false, rescan = false)
+        persistentPreview = screenshot.mode == AutoScreenshotMode.PREVIEW_FIRST
+        draftPending = persistentPreview
+        activeDraft = screenshot.takeIf { persistentPreview }
 
         val palette = PreviewPalette.forContext(context)
         val density = context.resources.displayMetrics.density
@@ -130,14 +168,21 @@ internal class ScreenshotPreviewOverlay(
             ),
         )
 
-        val title = label("已加壳并保存", palette.textPrimary, 14f).apply {
+        val previewFirst = screenshot.mode == AutoScreenshotMode.PREVIEW_FIRST
+        val initialTitle = if (previewFirst) "加壳预览 · 待保存" else "已加壳并保存"
+        val initialSubtitle = if (previewFirst) {
+            "尚未写入相册"
+        } else {
+            screenshot.sourceCleanup.subtitle()
+        }
+        val title = label(initialTitle, palette.textPrimary, 14f).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             enableAutoSize(11, 14)
         }
-        val subtitle = label("", palette.textSecondary, 11f, medium = false).apply {
+        val subtitle = label(initialSubtitle, palette.textSecondary, 11f, medium = false).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
             enableAutoSize(9, 11)
-            visibility = View.GONE
+            visibility = if (initialSubtitle.isEmpty()) View.GONE else View.VISIBLE
         }
         val headerText = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -160,13 +205,29 @@ internal class ScreenshotPreviewOverlay(
                 },
             )
         }
-        val closeButton = GlyphView(context, PreviewGlyph.CLOSE, palette.closeGlyph).apply {
+        val closeButton = ImageView(context).apply {
+            setImageResource(R.drawable.ic_close_glass)
+            imageTintList = ColorStateList.valueOf(palette.closeGlyph)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(10), dp(10), dp(10), dp(10))
             contentDescription = "关闭截图预览"
             isClickable = true
             isFocusable = true
             background = circularRipple(palette, GlassRole.CLOSE, palette.ripple)
-            addPressScale(0.9f)
-            setOnClickListener { dismiss() }
+            addPressMotion(0.88f, pressedRotation = -90f)
+            setOnClickListener {
+                if (previewFirst && draftPending) {
+                    // Closing an unresolved draft is the same as discarding the preview.
+                    draftPending = false
+                    handler.removeCallbacks(timeout)
+                    scope.launch(Dispatchers.Main.immediate) {
+                        runCatching { onDiscardDraft(screenshot) }
+                        if (card === root) dismiss()
+                    }
+                } else {
+                    dismiss()
+                }
+            }
         }
         val header = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -244,7 +305,9 @@ internal class ScreenshotPreviewOverlay(
             if (card !== root || closing) return
             try {
                 ScreenshotPreviewNavigation.open(context, screenshot, edit)
-                dismiss()
+                draftPending = false
+                // Do not immediately surface older drafts on top of the editor.
+                dismiss(rescan = false)
             } catch (failure: RuntimeException) {
                 Log.w(TAG, "Could not open screenshot", failure)
                 updateHeader("无法打开，请重试")
@@ -330,6 +393,9 @@ internal class ScreenshotPreviewOverlay(
             orientation = LinearLayout.HORIZONTAL
             visibility = View.GONE
         }
+        val primaryActionButtons = mutableListOf<View>()
+        val confirmActionButtons = mutableListOf<View>()
+        var saving = false
         var deleting = false
 
         fun switchActionRow(toConfirm: Boolean, animate: Boolean) {
@@ -354,79 +420,152 @@ internal class ScreenshotPreviewOverlay(
             }
         }
 
-        fun setDeletionControlsEnabled(enabled: Boolean) {
-            for (index in 0 until confirmActions.childCount) {
-                confirmActions.getChildAt(index).apply {
+        fun setControlsEnabled(enabled: Boolean) {
+            listOf(primaryActionButtons, confirmActionButtons).flatten().forEach { button ->
+                button.apply {
                     isEnabled = enabled
                     alpha = if (enabled) 1f else 0.55f
                 }
             }
+            closeButton.isEnabled = enabled
+            closeButton.alpha = if (enabled) 1f else 0.55f
             thumbnailCard?.alpha = if (enabled) 1f else 0.72f
             thumbnailButton?.isEnabled = enabled
         }
 
-        actions.addAction(
-            "编辑", palette, GlassRole.ACCENT, palette.accentText, palette.ripple,
-        ) {
-            open(edit = true)
+        fun resetHeader() {
+            updateHeader(initialTitle, initialSubtitle.takeIf(String::isNotEmpty))
         }
-        actions.addAction(
-            "查看", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
-        ) {
-            open(edit = false)
+
+        fun confirmDelete() {
+            if (card !== root || closing || deleting || saving) return
+            deleting = true
+            draftPending = false
+            val keepsOriginal = previewFirst ||
+                screenshot.sourceCleanup != SourceCleanupResult.DELETED
+            updateHeader(
+                if (previewFirst) "正在丢弃预览…" else "正在删除…",
+                if (keepsOriginal) "系统原截图会保留" else "仅移除加壳成品",
+            )
+            setControlsEnabled(false)
+            title.announceForAccessibility(
+                if (keepsOriginal) "正在处理，系统原截图会保留" else "正在移除加壳成品",
+            )
+            handler.removeCallbacks(timeout)
+            scope.launch(Dispatchers.Main.immediate) {
+                try {
+                    if (previewFirst) onDiscardDraft(screenshot) else onDeleteOutput(screenshot)
+                    if (card === root) dismiss()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Could not remove screenshot preview", failure)
+                    draftPending = previewFirst
+                    if (card === root && !closing) {
+                        setControlsEnabled(true)
+                        updateHeader(
+                            if (previewFirst) "丢弃失败，请重试" else "删除失败，请重试",
+                            if (keepsOriginal) "系统原截图未受影响" else "加壳成品未能移除",
+                        )
+                        title.announceForAccessibility(
+                            if (keepsOriginal) "操作失败，请重试，系统原截图未受影响"
+                            else "操作失败，请重试，加壳成品未能移除",
+                        )
+                        moveTimeout(10_000)
+                    }
+                } finally {
+                    deleting = false
+                }
+            }
         }
-        actions.addAction(
+
+        fun saveDraft() {
+            if (card !== root || closing || saving || deleting) return
+            saving = true
+            draftPending = false
+            updateHeader("正在保存…", "加壳成品将写入相册")
+            setControlsEnabled(false)
+            title.announceForAccessibility("正在保存加壳成品")
+            handler.removeCallbacks(timeout)
+            scope.launch(Dispatchers.Main.immediate) {
+                try {
+                    val result = onSave(screenshot)
+                    if (card === root && !closing) {
+                        updateHeader(
+                            "已保存到相册",
+                            result.originalCleanup.saveResultSubtitle(),
+                        )
+                        title.announceForAccessibility("已保存到相册")
+                        handler.postDelayed({
+                            if (card === root && !closing) dismiss()
+                        }, SAVE_SUCCESS_DURATION_MS)
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Could not save screenshot draft", failure)
+                    draftPending = previewFirst
+                    if (card === root && !closing) {
+                        setControlsEnabled(true)
+                        updateHeader("保存失败，请重试", "系统原截图已保留")
+                        title.announceForAccessibility("保存失败，请重试，系统原截图已保留")
+                        moveTimeout(10_000)
+                    }
+                } finally {
+                    saving = false
+                }
+            }
+        }
+
+        val deleteTitle = if (previewFirst) "丢弃加壳预览？" else "删除加壳成品？"
+        val deleteHint = when {
+            previewFirst -> "尚未写入相册，系统原截图会保留"
+            screenshot.sourceCleanup == SourceCleanupResult.DELETED ->
+                "仅移除加壳成品与编辑缓存"
+            else -> "系统原截图会保留"
+        }
+
+        if (previewFirst) {
+            primaryActionButtons += actions.addAction(
+                "保存", palette, GlassRole.ACCENT, palette.accentText, palette.ripple,
+            ) { saveDraft() }
+            primaryActionButtons += actions.addAction(
+                "编辑", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
+            ) { open(edit = true) }
+        } else {
+            primaryActionButtons += actions.addAction(
+                "编辑", palette, GlassRole.ACCENT, palette.accentText, palette.ripple,
+            ) { open(edit = true) }
+            primaryActionButtons += actions.addAction(
+                "查看", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
+            ) { open(edit = false) }
+        }
+        primaryActionButtons += actions.addAction(
             "删除", palette, GlassRole.DESTRUCTIVE, palette.destructiveText, palette.ripple,
         ) {
-            if (!deleting) {
-                updateHeader("删除加壳成品？", "原截图会保留")
+            if (!deleting && !saving) {
+                updateHeader(deleteTitle, deleteHint)
                 switchActionRow(toConfirm = true, animate = true)
-                title.announceForAccessibility("删除加壳成品？原截图会保留")
+                title.announceForAccessibility("$deleteTitle $deleteHint")
                 moveTimeout(10_000)
             }
         }
-        confirmActions.addAction(
+        confirmActionButtons += confirmActions.addAction(
             "取消", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
         ) {
-            if (!deleting) {
-                updateHeader("已加壳并保存")
+            if (!deleting && !saving) {
+                resetHeader()
                 switchActionRow(toConfirm = false, animate = true)
                 moveTimeout()
             }
         }
-        confirmActions.addAction(
+        confirmActionButtons += confirmActions.addAction(
             "确认删除",
             palette,
             GlassRole.CONFIRM,
             palette.destructiveTextOnFill,
             palette.destructiveRipple,
-        ) {
-            if (card === root && !closing && !deleting) {
-                deleting = true
-                updateHeader("正在删除…", "原截图会保留")
-                setDeletionControlsEnabled(false)
-                title.announceForAccessibility("正在删除，原截图会保留")
-                handler.removeCallbacks(timeout)
-                scope.launch(Dispatchers.Main.immediate) {
-                    try {
-                        onDelete(screenshot.artwork)
-                        if (card === root) dismiss()
-                    } catch (cancelled: CancellationException) {
-                        throw cancelled
-                    } catch (failure: Exception) {
-                        Log.w(TAG, "Could not delete screenshot output", failure)
-                        if (card === root && !closing) {
-                            setDeletionControlsEnabled(true)
-                            updateHeader("删除失败，请重试", "原截图未受影响")
-                            title.announceForAccessibility("删除失败，请重试，原截图未受影响")
-                            moveTimeout(10_000)
-                        }
-                    } finally {
-                        deleting = false
-                    }
-                }
-            }
-        }
+        ) { confirmDelete() }
 
         val actionHost = FrameLayout(context).apply {
             addView(
@@ -482,7 +621,7 @@ internal class ScreenshotPreviewOverlay(
         } catch (failure: RuntimeException) {
             Log.w(TAG, "Screenshot preview window unavailable", failure)
         }
-        if (!attached) return
+        if (!attached) return false
         card = root
         if (animateIn) {
             root.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
@@ -491,40 +630,50 @@ internal class ScreenshotPreviewOverlay(
                 .start()
         }
         moveTimeout()
+        return true
     }
 
-    fun dismiss(animated: Boolean = true) {
+    fun dismiss(animated: Boolean = true, rescan: Boolean = true) {
         handler.removeCallbacks(timeout)
         val root = card ?: return
         if (!animated) {
             root.animate().cancel()
-            remove(root)
+            remove(root, rescan)
         } else if (!closing) {
             closing = true
             root.animate().cancel()
             if (!animationsEnabled()) {
-                remove(root)
+                remove(root, rescan)
                 return
             }
             root.animate().alpha(0f).translationY(dp(6).toFloat()).scaleX(0.98f).scaleY(0.98f)
                 .setDuration(EXIT_DURATION_MS)
                 .setInterpolator(AccelerateInterpolator())
-                .withEndAction { remove(root) }
+                .withEndAction { remove(root, rescan) }
                 .start()
         }
     }
 
-    private fun remove(root: View) {
+    private fun remove(root: View, rescan: Boolean) {
         if (card !== root) return
         card = null
         closing = false
+        persistentPreview = false
+        draftPending = false
+        activeDraft = null
         runCatching { windows.removeViewImmediate(root) }
+        runCatching { onDismissed(rescan) }
     }
 
-    private fun moveTimeout(millis: Int = 7_000) {
+    private fun moveTimeout(millis: Int = 0) {
         handler.removeCallbacks(timeout)
+        val delayMillis = when {
+            millis > 0 -> millis
+            persistentPreview -> DRAFT_TIMEOUT_MS
+            else -> PREVIEW_TIMEOUT_MS
+        }
         val flags = FLAG_CONTENT_ICONS or FLAG_CONTENT_TEXT or FLAG_CONTENT_CONTROLS
-        handler.postDelayed(timeout, accessibility.getRecommendedTimeoutMillis(millis, flags).toLong())
+        handler.postDelayed(timeout, accessibility.getRecommendedTimeoutMillis(delayMillis, flags).toLong())
     }
 
     private fun LinearLayout.addAction(
@@ -534,7 +683,7 @@ internal class ScreenshotPreviewOverlay(
         color: Int,
         rippleColor: Int,
         action: () -> Unit,
-    ) {
+    ): TextView {
         val button = label(text, color, 13f).apply {
             gravity = Gravity.CENTER
             enableAutoSize(10, 13)
@@ -547,30 +696,42 @@ internal class ScreenshotPreviewOverlay(
         addView(button, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
             if (childCount > 0) marginStart = dp(6)
         })
+        return button
     }
 
     private fun View.addPressScale(pressedScale: Float) {
+        addPressMotion(pressedScale, pressedRotation = 0f)
+    }
+
+    private fun View.addPressMotion(pressedScale: Float, pressedRotation: Float) {
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> if (view.isEnabled) {
-                    animateScale(view, pressedScale, PRESS_IN_DURATION_MS, bounce = false)
+                    animatePress(view, pressedScale, pressedRotation, PRESS_IN_DURATION_MS, bounce = false)
                 }
                 MotionEvent.ACTION_UP -> {
-                    animateScale(view, 1f, PRESS_OUT_DURATION_MS, bounce = true)
+                    animatePress(view, 1f, 0f, PRESS_OUT_DURATION_MS, bounce = true)
                 }
                 MotionEvent.ACTION_CANCEL -> {
-                    animateScale(view, 1f, PRESS_OUT_DURATION_MS, bounce = false)
+                    animatePress(view, 1f, 0f, PRESS_OUT_DURATION_MS, bounce = false)
                 }
             }
             false
         }
     }
 
-    private fun animateScale(view: View, scale: Float, duration: Long, bounce: Boolean) {
+    private fun animatePress(
+        view: View,
+        scale: Float,
+        rotation: Float,
+        duration: Long,
+        bounce: Boolean,
+    ) {
         view.animate().cancel()
         if (!animationsEnabled()) {
             view.scaleX = scale
             view.scaleY = scale
+            view.rotation = rotation
             return
         }
         val interpolator = if (bounce) {
@@ -578,7 +739,7 @@ internal class ScreenshotPreviewOverlay(
         } else {
             DecelerateInterpolator(1.8f)
         }
-        view.animate().scaleX(scale).scaleY(scale)
+        view.animate().scaleX(scale).scaleY(scale).rotation(rotation)
             .setDuration(duration)
             .setInterpolator(interpolator)
             .start()
@@ -647,13 +808,13 @@ internal class ScreenshotPreviewOverlay(
         role: GlassRole,
         rippleColor: Int,
     ): RippleDrawable {
-        val inset = dp(8)
+        val inset = dp(6)
         val content = InsetDrawable(
             LiquidGlassDrawable(
                 palette = palette,
                 role = role,
                 shape = GlassShape.CIRCLE,
-                cornerRadius = dpf(16f),
+                cornerRadius = dpf(18f),
                 density = context.resources.displayMetrics.density,
             ),
             inset,
@@ -691,12 +852,29 @@ internal class ScreenshotPreviewOverlay(
         const val THUMBNAIL_HEIGHT_DP = 124
         const val ENTER_DURATION_MS = 300L
         const val EXIT_DURATION_MS = 160L
+        const val SAVE_SUCCESS_DURATION_MS = 950L
+        const val PREVIEW_TIMEOUT_MS = 7_000
+        const val DRAFT_TIMEOUT_MS = 60_000
         const val ROW_SWITCH_DURATION_MS = 210L
         const val HEADER_FADE_DURATION_MS = 140L
         const val SUBTITLE_DURATION_MS = 160L
         const val PRESS_IN_DURATION_MS = 90L
         const val PRESS_OUT_DURATION_MS = 280L
     }
+}
+
+private fun SourceCleanupResult.subtitle(): String = when (this) {
+    SourceCleanupResult.DELETED -> "原截图已清理"
+    SourceCleanupResult.RETAINED_NO_PERMISSION -> "原截图保留 · 未获文件管理权限"
+    SourceCleanupResult.RETAINED_FAILED -> "原截图未能删除，已保留"
+    SourceCleanupResult.NOT_ATTEMPTED -> ""
+}
+
+private fun SourceCleanupResult.saveResultSubtitle(): String = when (this) {
+    SourceCleanupResult.DELETED -> "系统原截图已清理"
+    SourceCleanupResult.RETAINED_NO_PERMISSION -> "原截图保留 · 需文件管理权限"
+    SourceCleanupResult.RETAINED_FAILED -> "原截图未能删除，已保留"
+    SourceCleanupResult.NOT_ATTEMPTED -> "系统原截图已保留"
 }
 
 private data class PreviewPalette(
@@ -741,7 +919,7 @@ private data class PreviewPalette(
                     shadow = 0xB300050D.toInt(),
                     textPrimary = 0xFFF8FBFF.toInt(),
                     textSecondary = 0xFFD3DDF4.toInt(),
-                    closeFill = 0x99253255.toInt(),
+                    closeFill = 0xB8253460.toInt(),
                     closeGlyph = 0xFFF5F7FF.toInt(),
                     thumbnailFill = 0xBF10182B.toInt(),
                     thumbnailOutline = 0x80B9D8FF.toInt(),
@@ -771,7 +949,7 @@ private data class PreviewPalette(
                     shadow = 0x38332C78,
                     textPrimary = 0xFF1B1930.toInt(),
                     textSecondary = 0xFF4C4868.toInt(),
-                    closeFill = 0xADFFFFFF.toInt(),
+                    closeFill = 0xE8FFFFFF.toInt(),
                     closeGlyph = 0xFF2F2A50.toInt(),
                     thumbnailFill = 0xD1F6F8FF.toInt(),
                     thumbnailOutline = 0x8A7380C4.toInt(),
@@ -797,7 +975,7 @@ private data class PreviewPalette(
     }
 }
 
-private enum class PreviewGlyph { CLOSE, EDIT }
+private enum class PreviewGlyph { EDIT }
 
 private class GlyphView(
     context: Context,
@@ -817,26 +995,9 @@ private class GlyphView(
         val unit = minOf(width, height) / 24f
         val centerX = width / 2f
         val centerY = height / 2f
-        paint.strokeWidth = maxOf(1.55f * density, unit)
         when (glyph) {
-            PreviewGlyph.CLOSE -> {
-                val radius = 4.6f * unit
-                canvas.drawLine(
-                    centerX - radius,
-                    centerY - radius,
-                    centerX + radius,
-                    centerY + radius,
-                    paint,
-                )
-                canvas.drawLine(
-                    centerX + radius,
-                    centerY - radius,
-                    centerX - radius,
-                    centerY + radius,
-                    paint,
-                )
-            }
             PreviewGlyph.EDIT -> {
+                paint.strokeWidth = maxOf(1.55f * density, unit)
                 fun x(value: Float) = centerX + (value - 12f) * unit
                 fun y(value: Float) = centerY + (value - 12f) * unit
                 canvas.drawLine(x(5f), y(19f), x(7f), y(13f), paint)

@@ -42,6 +42,7 @@ internal fun UpdateAvailableDialog(
         onDismissRequest = onDismiss,
         maxWidth = 460.dp,
     ) {
+        val dialog = LocalGlassDialogController.current
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -141,7 +142,7 @@ internal fun UpdateAvailableDialog(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             GlassButton(
-                onClick = onDismiss,
+                onClick = { dialog.dismiss() },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),
@@ -157,7 +158,7 @@ internal fun UpdateAvailableDialog(
                 )
             }
             GlassButton(
-                onClick = onOpenDownload,
+                onClick = { dialog.dismiss { onOpenDownload() } },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp),

@@ -69,12 +69,14 @@ class MainActivity : ComponentActivity() {
         if (uri != null) model.openPhotos(listOf(uri))
     }
 
+    @Suppress("DEPRECATION")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
         )
+        window.isStatusBarContrastEnforced = false
         window.isNavigationBarContrastEnforced = false
         if (savedInstanceState == null) handleEntryIntent(intent)
         setContent { FrameShotApp(model, window) }
@@ -90,6 +92,12 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applyRecentTaskVisibility(this)
         AutoScreenshotMonitor.refresh(this)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Surface preview-first drafts that were queued while the user was inside the app.
+        AutoScreenshotService.requestRescan()
     }
 
     private fun handleEntryIntent(entry: Intent) {
@@ -170,6 +178,10 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
         var settingsOpen by rememberSaveable { mutableStateOf(false) }
         var exportOpen by rememberSaveable { mutableStateOf(false) }
         var artwork by remember { mutableStateOf<Artwork?>(null) }
+        var onboardingVisible by remember { mutableStateOf(false) }
+        var progressSnapshot by remember { mutableStateOf<ExportProgress?>(null) }
+        var progressOpen by remember { mutableStateOf(false) }
+        var sponsorOpen by rememberSaveable { mutableStateOf(false) }
         val demo = remember { Uri.parse("android.resource://" + context.packageName + "/" + R.drawable.demo_wallpaper) }
         val imageRequest = remember { PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly) }
         val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -212,7 +224,18 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                 artwork = request.screenshot.artwork
             }
         }
-        BackHandler(enabled = (session != null || settingsOpen || mainPage != MainPage.HOME) && exportProgress == null) {
+        LaunchedEffect(exportProgress) {
+            if (exportProgress != null) {
+                progressSnapshot = exportProgress
+                progressOpen = true
+            } else if (progressOpen) {
+                progressOpen = false
+            }
+        }
+        BackHandler(
+            enabled = (session != null || settingsOpen || mainPage != MainPage.HOME) &&
+                exportProgress == null && !sponsorOpen,
+        ) {
             when {
                 session != null -> {
                     exportOpen = false
@@ -262,13 +285,10 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                         onClose = model::closeEditor,
                         onSaveDefaultPng = { model.startExport(ExportOptions(format = ExportFormat.PNG)) }
                     )
-                    AppPage.Settings -> Box(Modifier.fillMaxSize()) {
-                        GlassBackdrop(Modifier.matchParentSize())
-                        SettingsScreen(
-                            settings = settings, onChange = model::saveSettings,
-                            onBack = { settingsOpen = false },
-                        )
-                    }
+                    AppPage.Settings -> SettingsScreen(
+                        settings = settings, onChange = model::saveSettings,
+                        onBack = { settingsOpen = false },
+                    )
                     AppPage.Main -> MainPages(
                         selected = mainPage,
                         onSelect = { mainPage = it },
@@ -290,6 +310,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                                     contentPadding = contentPadding,
                                     updateState = updateState,
                                     onCheckUpdate = { model.checkForUpdates(manual = true) },
+                                    onOpenSponsor = { sponsorOpen = true },
                                 )
                             }
                         }
@@ -310,38 +331,61 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
             }
             if (exportOpen && editing != null) {
                 ExportDialog(editing, onDismiss = { exportOpen = false }) { options ->
-                    exportOpen = false
                     model.startExport(options)
                 }
             }
+            if (sponsorOpen) {
+                // Drawn inside the activity window so the scrim reaches behind both system bars.
+                SponsorOverlayDialog(onDismiss = { sponsorOpen = false })
+            }
         }
 
-        exportProgress?.let { ExportProgressDialog(it) }
-        if (exportProgress == null) exportResult?.let { result ->
+        progressSnapshot?.let { progress ->
+            ExportProgressDialog(
+                progress = progress,
+                visible = progressOpen,
+                onHidden = {
+                    progressSnapshot = null
+                    progressOpen = false
+                },
+            )
+        }
+        if (progressSnapshot == null) exportResult?.let { result ->
             ExportResultDialog(result, model::dismissResult) {
-                model.dismissResult()
                 shareArtworks(result.artworks)
             }
         }
         artwork?.let { item ->
             ArtworkDialog(item, model.files, { artwork = null }) {
-                artwork = null
                 shareArtworks(listOf(item))
             }
         }
-        updateState.available?.let { release ->
-            UpdateAvailableDialog(
-                release = release,
-                onDismiss = model::dismissUpdate,
-                onOpenDownload = {
-                    if (openUpdateDownloadLink(context, release.downloadUrl)) {
-                        model.dismissUpdate()
-                    } else {
-                        scope.launch { snackbar.showSnackbar("未找到可用浏览器") }
-                    }
-                },
-            )
+        if (!onboardingVisible) {
+            updateState.available?.let { release ->
+                UpdateAvailableDialog(
+                    release = release,
+                    onDismiss = model::dismissUpdate,
+                    onOpenDownload = {
+                        val opened = openUpdateDownloadLink(context, release.downloadUrl)
+                        if (!opened) {
+                            scope.launch { snackbar.showSnackbar("未找到可用浏览器") }
+                        }
+                    },
+                )
+            }
         }
+        PermissionOnboardingHost(
+            enabled = session == null &&
+                !settingsOpen &&
+                updateState.available == null &&
+                exportProgress == null &&
+                progressSnapshot == null &&
+                exportResult == null &&
+                artwork == null &&
+                !exportOpen &&
+                !sponsorOpen,
+            onVisibilityChanged = { onboardingVisible = it },
+        )
     }
 }
 
@@ -354,7 +398,13 @@ private fun DemoHero(uri: Uri, files: ImageFiles, modifier: Modifier) {
     }
     val demoStyle = remember {
         EditorState(
-            padding = 0.085f, shadowOpacity = 0.54f, shadowBlur = 0.53f, rotation = 10f,
+            padding = 0.20f,
+            offsetY = -0.012f,
+            rotation = 8f,
+            shadowOpacity = 0.40f,
+            shadowBlur = 0.36f,
+            shadowX = 0f,
+            shadowY = 0.012f,
             background = Backdrop.TRANSPARENT
         )
     }
@@ -372,6 +422,7 @@ private fun ArtworkDialog(artwork: Artwork, files: ImageFiles, onClose: () -> Un
         loaded = true
     }
     FrameShotGlassDialog(onDismissRequest = onClose) {
+        val dialog = LocalGlassDialogController.current
         Text(
             "${artwork.width} × ${artwork.height} px",
             style = MaterialTheme.typography.titleLarge,
@@ -391,10 +442,14 @@ private fun ArtworkDialog(artwork: Artwork, files: ImageFiles, onClose: () -> Un
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassButton(onClick = onClose, modifier = Modifier.weight(1f), tone = GlassTone.CLEAR) {
+            GlassButton(onClick = { dialog.dismiss() }, modifier = Modifier.weight(1f), tone = GlassTone.CLEAR) {
                 Text("关闭")
             }
-            GlassButton(onClick = onShare, modifier = Modifier.weight(1f), enabled = image != null) {
+            GlassButton(
+                onClick = { dialog.dismiss { onShare() } },
+                modifier = Modifier.weight(1f),
+                enabled = image != null,
+            ) {
                 Text("分享")
             }
         }

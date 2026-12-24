@@ -1,5 +1,6 @@
 package com.frameshot.app
 
+import android.graphics.Color
 import android.os.Build
 import android.view.View
 import android.view.ViewTreeObserver
@@ -89,7 +90,10 @@ private fun FrameShotSystemBarsEffect(
     }
 
     DisposableEffect(window, decorView, controller, lightBars) {
-        val applyBars = Runnable { controller.applyFrameShotSystemBars(lightBars) }
+        val applyBars = Runnable {
+            window.applyFrameShotSystemBarsTransparency()
+            controller.applyFrameShotSystemBars(lightBars)
+        }
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
             if (hasFocus) applyBars.run()
         }
@@ -112,6 +116,14 @@ private fun FrameShotSystemBarsEffect(
             decorView.removeCallbacks(applyBars)
         }
     }
+}
+
+@Suppress("DEPRECATION")
+private fun Window.applyFrameShotSystemBarsTransparency() {
+    statusBarColor = Color.TRANSPARENT
+    navigationBarColor = Color.TRANSPARENT
+    isStatusBarContrastEnforced = false
+    isNavigationBarContrastEnforced = false
 }
 
 private fun View.findDialogWindow(): Window? {
