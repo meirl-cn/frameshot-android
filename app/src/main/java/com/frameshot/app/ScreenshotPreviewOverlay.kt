@@ -22,9 +22,11 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
+import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
@@ -169,9 +171,26 @@ internal class ScreenshotPreviewOverlay(
             clipToPadding = false
             clipChildren = false
         }
-        val panel = FrameLayout(context).apply {
-            val radius = dpf(glass.cornerRadiusDp)
-            outlineProvider = roundedOutlineProvider(radius)
+        val panelRadius = dpf(glass.cornerRadiusDp)
+        val glassDrawable = LiquidGlassDrawable(
+            palette = palette,
+            settings = glass,
+            role = GlassRole.PANEL,
+            shape = GlassShape.ROUNDED,
+            cornerRadius = panelRadius,
+            density = density,
+        )
+        val backdropLayer = LayerDrawable(
+            arrayOf(ColorDrawable(Color.TRANSPARENT), glassDrawable),
+        ).apply {
+            setLayerGravity(0, Gravity.FILL)
+            setLayerGravity(1, Gravity.FILL)
+        }
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = backdropLayer
+            setPadding(dp(11), 0, dp(11), dp(11))
+            outlineProvider = roundedOutlineProvider(panelRadius)
             clipToOutline = true
             elevation = dpf(10f * glass.shadowStrength)
             val shadow = scaleAlpha(palette.shadow, glass.shadowStrength)
@@ -185,55 +204,8 @@ internal class ScreenshotPreviewOverlay(
                 FrameLayout.LayoutParams.WRAP_CONTENT,
             ),
         )
-        val backdropView = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.FIT_XY
-            colorFilter = ColorMatrixColorFilter(backdropColorMatrix())
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            visibility = View.INVISIBLE
-            isClickable = false
-            isFocusable = false
-        }
-        panel.addView(
-            backdropView,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ),
-        )
-        val panelRadius = dpf(glass.cornerRadiusDp)
-        val glassSurface = View(context).apply {
-            background = LiquidGlassDrawable(
-                palette = palette,
-                settings = glass,
-                role = GlassRole.PANEL,
-                shape = GlassShape.ROUNDED,
-                cornerRadius = panelRadius,
-                density = density,
-            )
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-            isClickable = false
-            isFocusable = false
-        }
-        panel.addView(
-            glassSurface,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT,
-            ),
-        )
-        val content = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(11), 0, dp(11), dp(11))
-        }
-        panel.addView(
-            content,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-            ),
-        )
         panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updatePanelBackdrop(panel, backdropView, backdropBitmap, glass)
+            updatePanelBackdrop(panel, backdropLayer, backdropBitmap, glass)
         }
 
         val previewFirst = screenshot.mode == AutoScreenshotMode.PREVIEW_FIRST
@@ -315,7 +287,7 @@ internal class ScreenshotPreviewOverlay(
             )
             addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
         }
-        content.addView(
+        panel.addView(
             header,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -497,7 +469,7 @@ internal class ScreenshotPreviewOverlay(
                     },
                 )
             }
-            content.addView(
+            panel.addView(
                 preview,
                 LinearLayout.LayoutParams(
                     dp(cardWidthDp),
@@ -753,7 +725,7 @@ internal class ScreenshotPreviewOverlay(
                 ),
             )
         }
-        content.addView(
+        panel.addView(
             actionHost,
             LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -774,6 +746,12 @@ internal class ScreenshotPreviewOverlay(
             x = dp(EDGE_MARGIN_DP - SHADOW_ROOM_DP)
             y = dp(EDGE_MARGIN_DP - SHADOW_ROOM_DP)
             setTitle("FrameShot Screenshot Preview")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && windows.isCrossWindowBlurEnabled) {
+            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+            params.blurBehindRadius = dpf(6f + 18f * glass.frostStrength)
+                .toInt()
+                .coerceAtLeast(1)
         }
 
         val animateIn = animationsEnabled()
@@ -818,7 +796,7 @@ internal class ScreenshotPreviewOverlay(
         card = root
         panel.post {
             if (card === root) {
-                updatePanelBackdrop(panel, backdropView, backdropBitmap, glass)
+                updatePanelBackdrop(panel, backdropLayer, backdropBitmap, glass)
             }
         }
         if (animateIn) {
@@ -853,7 +831,7 @@ internal class ScreenshotPreviewOverlay(
 
     private fun updatePanelBackdrop(
         panel: View,
-        backdropView: ImageView,
+        backdropLayer: LayerDrawable,
         source: Bitmap?,
         settings: PreviewGlassSettings,
     ) {
@@ -917,9 +895,15 @@ internal class ScreenshotPreviewOverlay(
 
         val previous = backdropCrop
         backdropCrop = softened
-        backdropView.setImageBitmap(softened)
-        (backdropView.drawable as? BitmapDrawable)?.setFilterBitmap(true)
-        backdropView.visibility = View.VISIBLE
+        backdropLayer.setDrawable(
+            0,
+            BitmapDrawable(context.resources, softened).apply {
+                gravity = Gravity.FILL
+                setFilterBitmap(true)
+                colorFilter = ColorMatrixColorFilter(backdropColorMatrix())
+            },
+        )
+        panel.invalidate()
         if (previous != null && previous !== softened && !previous.isRecycled) previous.recycle()
         backdropKey = key
     }
@@ -1353,9 +1337,11 @@ private class LiquidGlassDrawable(
         updateCache()
 
         fillPaint.shader = null
-        fillPaint.color = baseFillColor
+        fillPaint.color = withAlpha(
+            baseFillColor,
+            (Color.alpha(baseFillColor) * drawAlpha / 255f).roundToInt(),
+        )
         fillPaint.style = Paint.Style.FILL
-        fillPaint.alpha = drawAlpha
         drawGlassShape(canvas, fillPaint)
 
         detailPaint.style = Paint.Style.FILL
@@ -1369,9 +1355,8 @@ private class LiquidGlassDrawable(
             detailPaint.shader = null
             detailPaint.color = withAlpha(
                 palette.panelOutline,
-                (18 + 18 * settings.highlightStrength).roundToInt(),
+                ((18 + 18 * settings.highlightStrength) * drawAlpha / 255f).roundToInt(),
             )
-            detailPaint.alpha = drawAlpha
             drawGlassShape(canvas, detailPaint)
         }
 
@@ -1406,14 +1391,14 @@ private class LiquidGlassDrawable(
         if (width <= 0f || height <= 0f) return
 
         val roleScale = when (role) {
-            GlassRole.PANEL -> 0.76f
-            GlassRole.THUMBNAIL -> 0.66f
-            GlassRole.BADGE -> 0.58f
-            GlassRole.CLOSE -> 0.56f
-            GlassRole.NEUTRAL -> 0.42f
-            GlassRole.ACCENT -> 0.52f
-            GlassRole.DESTRUCTIVE -> 0.48f
-            GlassRole.CONFIRM -> 0.58f
+            GlassRole.PANEL -> 0.62f
+            GlassRole.THUMBNAIL -> 0.78f
+            GlassRole.BADGE -> 0.76f
+            GlassRole.CLOSE -> 0.72f
+            GlassRole.NEUTRAL -> 0.58f
+            GlassRole.ACCENT -> 0.75f
+            GlassRole.DESTRUCTIVE -> 0.68f
+            GlassRole.CONFIRM -> 0.80f
         }
         val tintRgb = when (role) {
             GlassRole.ACCENT -> if (palette.isDark) 0xFF5B86EB.toInt() else 0xFF4A78DD.toInt()
@@ -1422,7 +1407,7 @@ private class LiquidGlassDrawable(
             else -> palette.glassTint
         }
         val densityValue = (
-            settings.glassDensity * 0.72f + if (pressed) 0.05f else 0f
+            settings.glassDensity * 0.86f + if (pressed) 0.05f else 0f
         ).coerceIn(0f, 0.82f)
         baseFillColor = withAlpha(
             tintRgb,

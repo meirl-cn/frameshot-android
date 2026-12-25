@@ -1,10 +1,10 @@
 {
-  "versionCode": 11,
-  "versionName": "1.2.8",
-  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.8/FrameShot-1.2.8-release.apk",
+  "versionCode": 12,
+  "versionName": "1.2.9",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.9/FrameShot-1.2.9-release.apk",
   "changelog": [
-    "修复自动加壳预览小窗纯白问题，升级为透射原屏内容的柔焦液态玻璃",
-    "小窗材质新增柔焦参数，可调节透射、高光、折射、阴影与圆角",
-    "优化预览面板及悬浮操作按钮的透明层次、染色与边缘高光"
+    "修复预览小窗被背景层撑成全屏的问题，恢复自适应高度与完整布局",
+    "修复玻璃底色透明度被覆盖的问题，恢复柔焦透明液态玻璃效果",
+    "重做面板透射层与玻璃染色层次，优化操作按钮透明度和边缘高光"
   ]
 }
