@@ -1,6 +1,7 @@
 package com.frameshot.app
 
 import android.animation.ValueAnimator
+import android.annotation.SuppressLint
 import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
@@ -32,6 +33,7 @@ import android.text.TextUtils
 import android.util.Log
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewOutlineProvider
@@ -120,6 +122,7 @@ internal class ScreenshotPreviewOverlay(
     private var persistentPreview = false
     private var draftPending = false
     private var activeDraft: AutomaticScreenshot? = null
+    private var entryAnimatedViews: List<View> = emptyList()
 
     val isShowing: Boolean
         get() = card != null && !closing
@@ -171,23 +174,30 @@ internal class ScreenshotPreviewOverlay(
         val previewFirst = screenshot.mode == AutoScreenshotMode.PREVIEW_FIRST
         val initialTitle = if (previewFirst) "加壳预览 · 待保存" else "已加壳并保存"
         val initialSubtitle = if (previewFirst) {
-            "尚未写入相册"
+            "待保存 · 尚未写入相册"
         } else {
-            screenshot.sourceCleanup.subtitle()
+            screenshot.sourceCleanup.previewSubtitle()
+        }
+        val initialSubtitleColor = if (previewFirst) {
+            palette.warningText
+        } else {
+            screenshot.sourceCleanup.previewSubtitleColor(palette)
         }
         val title = label(initialTitle, palette.textPrimary, 14f).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            enableAutoSize(11, 14)
+            enableAutoSize(12, 14)
         }
-        val subtitle = label(initialSubtitle, palette.textSecondary, 11f, medium = false).apply {
+        val subtitle = label(initialSubtitle, initialSubtitleColor, 10.5f, medium = false).apply {
             gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            enableAutoSize(9, 11)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setLineSpacing(0f, 1.03f)
             visibility = if (initialSubtitle.isEmpty()) View.GONE else View.VISIBLE
         }
         val headerText = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), 0, 0, 0)
+            setPadding(dp(4), dp(2), dp(2), dp(2))
             addView(
                 title,
                 LinearLayout.LayoutParams(
@@ -214,7 +224,7 @@ internal class ScreenshotPreviewOverlay(
             isClickable = true
             isFocusable = true
             background = circularRipple(palette, GlassRole.CLOSE, palette.ripple)
-            addPressMotion(0.88f, pressedRotation = -90f)
+            addPressMotion(0.86f, pressedRotation = -90f)
             setOnClickListener {
                 if (previewFirst && draftPending) {
                     // Closing an unresolved draft is the same as discarding the preview.
@@ -251,10 +261,12 @@ internal class ScreenshotPreviewOverlay(
             titleText: String,
             subtitleText: String? = null,
             subtitleColor: Int = palette.textSecondary,
+            titleColor: Int = palette.textPrimary,
             animate: Boolean = true,
         ) {
             title.animate().cancel()
             title.text = titleText
+            title.setTextColor(titleColor)
             if (animate && animationsEnabled()) {
                 title.alpha = 0.6f
                 title.animate().alpha(1f)
@@ -310,7 +322,12 @@ internal class ScreenshotPreviewOverlay(
                 dismiss(rescan = false)
             } catch (failure: RuntimeException) {
                 Log.w(TAG, "Could not open screenshot", failure)
-                updateHeader("无法打开，请重试")
+                updateHeader(
+                    "无法打开，请重试",
+                    "当前预览仍可继续操作",
+                    palette.errorText,
+                    palette.errorText,
+                )
                 moveTimeout()
             }
         }
@@ -318,32 +335,47 @@ internal class ScreenshotPreviewOverlay(
         var thumbnailCard: FrameLayout? = null
         var thumbnailButton: ImageView? = null
         if (thumbnail != null) {
+            val previewAspect = thumbnail.width.toFloat() /
+                thumbnail.height.coerceAtLeast(1).toFloat()
+            val innerWidthDp: Float
+            val innerHeightDp: Float
+            if (previewAspect >= THUMBNAIL_MAX_INNER_WIDTH_DP / THUMBNAIL_MAX_INNER_HEIGHT_DP) {
+                innerWidthDp = THUMBNAIL_MAX_INNER_WIDTH_DP
+                innerHeightDp = THUMBNAIL_MAX_INNER_WIDTH_DP / previewAspect
+            } else {
+                innerWidthDp = THUMBNAIL_MAX_INNER_HEIGHT_DP * previewAspect
+                innerHeightDp = THUMBNAIL_MAX_INNER_HEIGHT_DP
+            }
+            val cardWidthDp = innerWidthDp.roundToInt()
+                .coerceAtLeast(THUMBNAIL_MIN_INNER_SIDE_DP) + THUMBNAIL_PADDING_DP * 2
+            val cardHeightDp = innerHeightDp.roundToInt()
+                .coerceAtLeast(THUMBNAIL_MIN_INNER_SIDE_DP) + THUMBNAIL_PADDING_DP * 2
             val image = ImageView(context).apply {
                 setImageBitmap(thumbnail)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                background = rounded(palette.thumbnailFill, 14)
-                outlineProvider = roundedOutlineProvider(dpf(14f))
+                background = rounded(palette.thumbnailFill, 15)
+                outlineProvider = roundedOutlineProvider(dpf(15f))
                 clipToOutline = true
                 foreground = RippleDrawable(
                     ColorStateList.valueOf(palette.ripple),
                     null,
-                    rounded(0xFFFFFFFF.toInt(), 14),
+                    rounded(0xFFFFFFFF.toInt(), 15),
                 )
                 contentDescription = "编辑加壳截图"
                 isClickable = true
                 isFocusable = true
-                addPressScale(0.985f)
+                addPressScale(0.975f)
                 setOnClickListener { open(edit = true) }
             }
             val editBadge = ImageView(context).apply {
                 setImageResource(R.drawable.ic_preview_edit)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(5), dp(5), dp(5), dp(5))
+                setPadding(dp(4), dp(4), dp(4), dp(4))
                 background = LiquidGlassDrawable(
                     palette = palette,
                     role = GlassRole.BADGE,
                     shape = GlassShape.CIRCLE,
-                    cornerRadius = dpf(13f),
+                    cornerRadius = dpf(12f),
                     density = density,
                 )
                 elevation = dpf(1f)
@@ -352,7 +384,12 @@ internal class ScreenshotPreviewOverlay(
                 isFocusable = false
             }
             val preview = FrameLayout(context).apply {
-                setPadding(dp(3), dp(3), dp(3), dp(3))
+                setPadding(
+                    dp(THUMBNAIL_PADDING_DP),
+                    dp(THUMBNAIL_PADDING_DP),
+                    dp(THUMBNAIL_PADDING_DP),
+                    dp(THUMBNAIL_PADDING_DP),
+                )
                 val radius = dpf(18f)
                 background = LiquidGlassDrawable(
                     palette = palette,
@@ -373,17 +410,18 @@ internal class ScreenshotPreviewOverlay(
                 )
                 addView(
                     editBadge,
-                    FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM or Gravity.END).apply {
-                        setMargins(dp(7), 0, dp(7), dp(7))
+                    FrameLayout.LayoutParams(dp(24), dp(24), Gravity.BOTTOM or Gravity.END).apply {
+                        setMargins(dp(6), 0, dp(6), dp(6))
                     },
                 )
             }
             panel.addView(
                 preview,
                 LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    dp(THUMBNAIL_HEIGHT_DP),
+                    dp(cardWidthDp),
+                    dp(cardHeightDp),
                 ).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
                     bottomMargin = dp(8)
                 },
             )
@@ -412,14 +450,18 @@ internal class ScreenshotPreviewOverlay(
             incoming.visibility = View.VISIBLE
             if (animate && animationsEnabled()) {
                 incoming.alpha = 0f
-                incoming.translationY = dp(5).toFloat()
-                incoming.animate().alpha(1f).translationY(0f)
+                incoming.translationY = dp(6).toFloat()
+                incoming.scaleX = 0.96f
+                incoming.scaleY = 0.96f
+                incoming.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
                     .setDuration(ROW_SWITCH_DURATION_MS)
-                    .setInterpolator(OvershootInterpolator(0.75f))
+                    .setInterpolator(OvershootInterpolator(1.05f))
                     .start()
             } else {
                 incoming.alpha = 1f
                 incoming.translationY = 0f
+                incoming.scaleX = 1f
+                incoming.scaleY = 1f
             }
         }
 
@@ -432,12 +474,16 @@ internal class ScreenshotPreviewOverlay(
             }
             closeButton.isEnabled = enabled
             closeButton.alpha = if (enabled) 1f else 0.55f
+            thumbnailCard?.animate()?.cancel()
             thumbnailCard?.alpha = if (enabled) 1f else 0.72f
+            thumbnailCard?.translationY = 0f
+            thumbnailCard?.scaleX = 1f
+            thumbnailCard?.scaleY = 1f
             thumbnailButton?.isEnabled = enabled
         }
 
         fun resetHeader() {
-            updateHeader(initialTitle, initialSubtitle.takeIf(String::isNotEmpty))
+            updateHeader(initialTitle, initialSubtitle, initialSubtitleColor)
         }
 
         fun confirmDelete() {
@@ -469,6 +515,8 @@ internal class ScreenshotPreviewOverlay(
                         updateHeader(
                             if (previewFirst) "丢弃失败，请重试" else "删除失败，请重试",
                             if (keepsOriginal) "系统原截图未受影响" else "加壳成品未能移除",
+                            palette.errorText,
+                            palette.errorText,
                         )
                         title.announceForAccessibility(
                             if (keepsOriginal) "操作失败，请重试，系统原截图未受影响"
@@ -496,7 +544,8 @@ internal class ScreenshotPreviewOverlay(
                     if (card === root && !closing) {
                         updateHeader(
                             "已保存到相册",
-                            result.originalCleanup.saveResultSubtitle(),
+                            result.originalCleanup.previewSubtitle(),
+                            result.originalCleanup.previewSubtitleColor(palette),
                         )
                         title.announceForAccessibility("已保存到相册")
                         handler.postDelayed({
@@ -510,7 +559,12 @@ internal class ScreenshotPreviewOverlay(
                     draftPending = previewFirst
                     if (card === root && !closing) {
                         setControlsEnabled(true)
-                        updateHeader("保存失败，请重试", "系统原截图已保留")
+                        updateHeader(
+                            "保存失败，请重试",
+                            "系统原截图未受影响",
+                            palette.errorText,
+                            palette.errorText,
+                        )
                         title.announceForAccessibility("保存失败，请重试，系统原截图已保留")
                         moveTimeout(10_000)
                     }
@@ -522,9 +576,9 @@ internal class ScreenshotPreviewOverlay(
 
         val deleteTitle = if (previewFirst) "丢弃加壳预览？" else "删除加壳成品？"
         val deleteHint = when {
-            previewFirst -> "尚未写入相册，系统原截图会保留"
+            previewFirst -> "尚未保存 · 原截图保留"
             screenshot.sourceCleanup == SourceCleanupResult.DELETED ->
-                "仅移除加壳成品与编辑缓存"
+                "仅移除成品与编辑缓存"
             else -> "系统原截图会保留"
         }
 
@@ -567,7 +621,7 @@ internal class ScreenshotPreviewOverlay(
             palette.ripple,
         ) {
             if (!deleting && !saving) {
-                updateHeader(deleteTitle, deleteHint)
+                updateHeader(deleteTitle, deleteHint, palette.warningText)
                 switchActionRow(toConfirm = true, animate = true)
                 title.announceForAccessibility("$deleteTitle $deleteHint")
                 moveTimeout(10_000)
@@ -640,6 +694,24 @@ internal class ScreenshotPreviewOverlay(
             root.translationY = dpf(12f)
             root.scaleX = 0.95f
             root.scaleY = 0.95f
+            headerText.alpha = 0f
+            headerText.translationY = -dpf(4f)
+            closeButton.alpha = 0f
+            closeButton.scaleX = 0.82f
+            closeButton.scaleY = 0.82f
+            thumbnailCard?.apply {
+                alpha = 0f
+                translationY = dpf(8f)
+                scaleX = 0.94f
+                scaleY = 0.94f
+            }
+            actionHost.apply {
+                alpha = 0f
+                translationY = dpf(10f)
+                scaleX = 0.98f
+                scaleY = 0.98f
+            }
+            entryAnimatedViews = listOfNotNull(headerText, closeButton, thumbnailCard, actionHost)
         }
         var attached = false
         try {
@@ -648,12 +720,36 @@ internal class ScreenshotPreviewOverlay(
         } catch (failure: RuntimeException) {
             Log.w(TAG, "Screenshot preview window unavailable", failure)
         }
-        if (!attached) return false
+        if (!attached) {
+            entryAnimatedViews.forEach { it.animate().cancel() }
+            entryAnimatedViews = emptyList()
+            return false
+        }
         card = root
         if (animateIn) {
             root.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setInterpolator(OvershootInterpolator(0.72f))
+                .setInterpolator(DecelerateInterpolator(1.35f))
                 .setDuration(ENTER_DURATION_MS)
+                .start()
+            headerText.animate().alpha(1f).translationY(0f)
+                .setStartDelay(30)
+                .setDuration(HEADER_ENTER_DURATION_MS)
+                .setInterpolator(DecelerateInterpolator())
+                .start()
+            closeButton.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setStartDelay(45)
+                .setDuration(ITEM_ENTER_DURATION_MS)
+                .setInterpolator(OvershootInterpolator(1.35f))
+                .start()
+            thumbnailCard?.animate()?.alpha(1f)?.translationY(0f)?.scaleX(1f)?.scaleY(1f)
+                ?.setStartDelay(65)
+                ?.setDuration(ITEM_ENTER_DURATION_MS)
+                ?.setInterpolator(OvershootInterpolator(1.05f))
+                ?.start()
+            actionHost.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                .setStartDelay(95)
+                .setDuration(ITEM_ENTER_DURATION_MS)
+                .setInterpolator(OvershootInterpolator(1.0f))
                 .start()
         }
         moveTimeout()
@@ -663,6 +759,8 @@ internal class ScreenshotPreviewOverlay(
     fun dismiss(animated: Boolean = true, rescan: Boolean = true) {
         handler.removeCallbacks(timeout)
         val root = card ?: return
+        entryAnimatedViews.forEach { it.animate().cancel() }
+        entryAnimatedViews = emptyList()
         if (!animated) {
             root.animate().cancel()
             remove(root, rescan)
@@ -688,6 +786,8 @@ internal class ScreenshotPreviewOverlay(
         persistentPreview = false
         draftPending = false
         activeDraft = null
+        entryAnimatedViews.forEach { it.animate().cancel() }
+        entryAnimatedViews = emptyList()
         runCatching { windows.removeViewImmediate(root) }
         runCatching { onDismissed(rescan) }
     }
@@ -714,16 +814,16 @@ internal class ScreenshotPreviewOverlay(
         val button = ImageView(context).apply {
             setImageResource(iconRes)
             scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(13), dp(13), dp(13), dp(13))
+            setPadding(dp(11), dp(11), dp(11), dp(11))
             contentDescription = description
             isClickable = true
             isFocusable = true
             background = buttonRipple(palette, role, rippleColor)
-            addPressScale(0.96f)
+            addPressScale(0.92f)
             setOnClickListener { action() }
         }
         addView(button, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-            if (childCount > 0) marginStart = dp(6)
+            if (childCount > 0) marginStart = dp(5)
         })
         return button
     }
@@ -732,6 +832,7 @@ internal class ScreenshotPreviewOverlay(
         addPressMotion(pressedScale, pressedRotation = 0f)
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun View.addPressMotion(pressedScale: Float, pressedRotation: Float) {
         setOnTouchListener { view, event ->
             when (event.actionMasked) {
@@ -739,6 +840,9 @@ internal class ScreenshotPreviewOverlay(
                     animatePress(view, pressedScale, pressedRotation, PRESS_IN_DURATION_MS, bounce = false)
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (view.isEnabled && view.isPressed) {
+                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                    }
                     animatePress(view, 1f, 0f, PRESS_OUT_DURATION_MS, bounce = true)
                 }
                 MotionEvent.ACTION_CANCEL -> {
@@ -757,18 +861,20 @@ internal class ScreenshotPreviewOverlay(
         bounce: Boolean,
     ) {
         view.animate().cancel()
+        val lift = if (scale < 0.999f) dpf(2f) else 0f
         if (!animationsEnabled()) {
             view.scaleX = scale
             view.scaleY = scale
             view.rotation = rotation
+            view.translationZ = lift
             return
         }
         val interpolator = if (bounce) {
-            OvershootInterpolator(1.55f)
+            OvershootInterpolator(1.9f)
         } else {
             DecelerateInterpolator(1.8f)
         }
-        view.animate().scaleX(scale).scaleY(scale).rotation(rotation)
+        view.animate().scaleX(scale).scaleY(scale).rotation(rotation).translationZ(lift)
             .setDuration(duration)
             .setInterpolator(interpolator)
             .start()
@@ -818,6 +924,7 @@ internal class ScreenshotPreviewOverlay(
         rippleColor: Int,
     ): RippleDrawable {
         val radius = dp(ACTION_RADIUS_DP)
+        val inset = dp(2)
         val content = LiquidGlassDrawable(
             palette = palette,
             role = role,
@@ -827,8 +934,8 @@ internal class ScreenshotPreviewOverlay(
         )
         return RippleDrawable(
             ColorStateList.valueOf(rippleColor),
-            content,
-            rounded(0xFFFFFFFF.toInt(), ACTION_RADIUS_DP),
+            InsetDrawable(content, inset),
+            InsetDrawable(rounded(0xFFFFFFFF.toInt(), ACTION_RADIUS_DP), inset),
         )
     }
 
@@ -837,13 +944,13 @@ internal class ScreenshotPreviewOverlay(
         role: GlassRole,
         rippleColor: Int,
     ): RippleDrawable {
-        val inset = dp(6)
+        val inset = dp(7)
         val content = InsetDrawable(
             LiquidGlassDrawable(
                 palette = palette,
                 role = role,
                 shape = GlassShape.CIRCLE,
-                cornerRadius = dpf(18f),
+                cornerRadius = dpf(17f),
                 density = context.resources.displayMetrics.density,
             ),
             inset,
@@ -878,32 +985,37 @@ internal class ScreenshotPreviewOverlay(
         const val EDGE_MARGIN_DP = 12
         const val PANEL_RADIUS_DP = 26
         const val ACTION_RADIUS_DP = 14
-        const val THUMBNAIL_HEIGHT_DP = 124
-        const val ENTER_DURATION_MS = 300L
+        const val THUMBNAIL_MAX_INNER_WIDTH_DP = 152f
+        const val THUMBNAIL_MAX_INNER_HEIGHT_DP = 142f
+        const val THUMBNAIL_MIN_INNER_SIDE_DP = 52
+        const val THUMBNAIL_PADDING_DP = 3
+        const val ENTER_DURATION_MS = 240L
+        const val HEADER_ENTER_DURATION_MS = 180L
+        const val ITEM_ENTER_DURATION_MS = 250L
         const val EXIT_DURATION_MS = 160L
         const val SAVE_SUCCESS_DURATION_MS = 950L
         const val PREVIEW_TIMEOUT_MS = 7_000
         const val DRAFT_TIMEOUT_MS = 60_000
-        const val ROW_SWITCH_DURATION_MS = 210L
+        const val ROW_SWITCH_DURATION_MS = 235L
         const val HEADER_FADE_DURATION_MS = 140L
         const val SUBTITLE_DURATION_MS = 160L
-        const val PRESS_IN_DURATION_MS = 90L
-        const val PRESS_OUT_DURATION_MS = 280L
+        const val PRESS_IN_DURATION_MS = 72L
+        const val PRESS_OUT_DURATION_MS = 330L
     }
 }
 
-private fun SourceCleanupResult.subtitle(): String = when (this) {
+private fun SourceCleanupResult.previewSubtitle(): String = when (this) {
     SourceCleanupResult.DELETED -> "原截图已清理"
-    SourceCleanupResult.RETAINED_NO_PERMISSION -> "原截图保留 · 未获文件管理权限"
-    SourceCleanupResult.RETAINED_FAILED -> "原截图未能删除，已保留"
-    SourceCleanupResult.NOT_ATTEMPTED -> ""
+    SourceCleanupResult.RETAINED_NO_PERMISSION -> "原截图保留 · 缺少文件权限"
+    SourceCleanupResult.RETAINED_FAILED -> "原截图清理失败，已保留"
+    SourceCleanupResult.NOT_ATTEMPTED -> "原截图已保留"
 }
 
-private fun SourceCleanupResult.saveResultSubtitle(): String = when (this) {
-    SourceCleanupResult.DELETED -> "系统原截图已清理"
-    SourceCleanupResult.RETAINED_NO_PERMISSION -> "原截图保留 · 需文件管理权限"
-    SourceCleanupResult.RETAINED_FAILED -> "原截图未能删除，已保留"
-    SourceCleanupResult.NOT_ATTEMPTED -> "系统原截图已保留"
+private fun SourceCleanupResult.previewSubtitleColor(palette: PreviewPalette): Int = when (this) {
+    SourceCleanupResult.DELETED -> palette.successText
+    SourceCleanupResult.RETAINED_NO_PERMISSION,
+    SourceCleanupResult.RETAINED_FAILED -> palette.warningText
+    SourceCleanupResult.NOT_ATTEMPTED -> palette.textSecondary
 }
 
 private data class PreviewPalette(
@@ -914,6 +1026,9 @@ private data class PreviewPalette(
     val shadow: Int,
     val textPrimary: Int,
     val textSecondary: Int,
+    val successText: Int,
+    val warningText: Int,
+    val errorText: Int,
     val closeFill: Int,
     val closeGlyph: Int,
     val thumbnailFill: Int,
@@ -943,6 +1058,9 @@ private data class PreviewPalette(
                     shadow = 0xB300050D.toInt(),
                     textPrimary = 0xFFF8FBFF.toInt(),
                     textSecondary = 0xFFD3DDF4.toInt(),
+                    successText = 0xFF77E8BC.toInt(),
+                    warningText = 0xFFFFD07A.toInt(),
+                    errorText = 0xFFFF9BB3.toInt(),
                     closeFill = 0xB8253460.toInt(),
                     closeGlyph = 0xFFF5F7FF.toInt(),
                     thumbnailFill = 0xBF10182B.toInt(),
@@ -968,6 +1086,9 @@ private data class PreviewPalette(
                     shadow = 0x38332C78,
                     textPrimary = 0xFF1B1930.toInt(),
                     textSecondary = 0xFF4C4868.toInt(),
+                    successText = 0xFF167A58.toInt(),
+                    warningText = 0xFFA35B06.toInt(),
+                    errorText = 0xFFB4234D.toInt(),
                     closeFill = 0xE8FFFFFF.toInt(),
                     closeGlyph = 0xFF2F2A50.toInt(),
                     thumbnailFill = 0xD1F6F8FF.toInt(),
