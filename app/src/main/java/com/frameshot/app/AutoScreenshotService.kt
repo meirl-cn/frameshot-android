@@ -1,6 +1,5 @@
 package com.frameshot.app
 
-import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -20,7 +19,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.Process
 import android.provider.MediaStore
 import android.util.Log
 import kotlinx.coroutines.CancellationException
@@ -344,7 +342,7 @@ class AutoScreenshotService : Service() {
     }
 
     private suspend fun deliverNextPendingPreview(): Boolean = previewMutex.withLock {
-        if (previewVisible || !canShowScreenshotPreview() || isAppInForeground()) {
+        if (previewVisible || !canShowScreenshotPreview()) {
             return@withLock false
         }
         val pending = PendingScreenshotPreviews.peekOldestExcluding(this, suppressedPreviewKeys)
@@ -365,6 +363,9 @@ class AutoScreenshotService : Service() {
         screenshot: AutomaticScreenshot,
         thumbnail: Bitmap,
     ): Boolean {
+        val glassSettings = runCatching {
+            store.settings.first().previewGlass
+        }.getOrDefault(PreviewGlassSettings()).normalized()
         previewVisible = true
         activePreviewSourceKey = screenshot.sourceKey
         overlaySourceKey = screenshot.sourceKey
@@ -418,7 +419,7 @@ class AutoScreenshotService : Service() {
                         if (rescan) changes.trySend(Unit)
                     },
                 ).also { previewOverlay = it }
-                attached = overlay.show(screenshot, thumbnail)
+                attached = overlay.show(screenshot, thumbnail, glassSettings)
                 previewVisible = overlay.isShowing && attached
             }
         } catch (failure: CancellationException) {
@@ -441,21 +442,12 @@ class AutoScreenshotService : Service() {
         if (!AutoScreenshotMonitor.hasReadPermission(this)) return
         suppressedPreviewKeys.clear()
         changes.trySend(Unit)
-        if (isAppInForeground()) return
         val attached = deliverNextPendingPreview()
         if (attached) {
             status("新截图已生成加壳预览，尚未写入相册", cleanupUri = null)
         } else if (PendingScreenshotPreviews.count(this) > 0) {
             status("待确认截图仍保留，点此查看预览", cleanupUri = null)
         }
-    }
-
-    private fun isAppInForeground(): Boolean {
-        val activityManager = getSystemService(ActivityManager::class.java) ?: return false
-        val importance = activityManager.runningAppProcesses
-            ?.firstOrNull { it.pid == Process.myPid() }
-            ?.importance
-        return importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     private suspend fun saveDraft(screenshot: AutomaticScreenshot): AutomaticSaveResult {

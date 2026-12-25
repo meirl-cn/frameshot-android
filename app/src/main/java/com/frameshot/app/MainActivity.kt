@@ -99,7 +99,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        // Surface preview-first drafts that were queued while the user was inside the app.
+        // Re-evaluate queued drafts and keep background preview delivery responsive.
         AutoScreenshotService.requestRescan()
     }
 

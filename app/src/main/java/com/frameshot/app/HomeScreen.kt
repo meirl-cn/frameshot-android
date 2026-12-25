@@ -302,6 +302,28 @@ fun SettingsScreen(
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
+                        text = "预览小窗",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "调整悬浮预览的液态玻璃核心参数",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colorScheme.onSurfaceVariant,
+                    )
+                    PreviewGlassSettingsCard(
+                        settings = settings.previewGlass,
+                        onChange = { glass ->
+                            onChange(settings.copy(previewGlass = glass))
+                        },
+                    )
+                }
+            }
+
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
                         text = "后台与悬浮窗",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,

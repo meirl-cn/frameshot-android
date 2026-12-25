@@ -140,6 +140,16 @@ private fun encodeSettings(settings: UserSettings): String = JSONObject().apply 
     put("v", SCHEMA_VERSION)
     put("theme", settings.theme.name)
     put("dynamicColor", settings.dynamicColor)
+    put(
+        "previewGlass",
+        JSONObject().apply {
+            put("glassDensity", settings.previewGlass.glassDensity)
+            put("highlightStrength", settings.previewGlass.highlightStrength)
+            put("refractionStrength", settings.previewGlass.refractionStrength)
+            put("shadowStrength", settings.previewGlass.shadowStrength)
+            put("cornerRadiusDp", settings.previewGlass.cornerRadiusDp)
+        },
+    )
 }.toString()
 
 private fun decodeSettings(raw: String?): UserSettings {
@@ -147,9 +157,31 @@ private fun decodeSettings(raw: String?): UserSettings {
     if (raw.isNullOrBlank()) return fallback
     return runCatching {
         val json = JSONObject(raw)
+        val glass = json.optJSONObject("previewGlass")
+        val glassDefaults = fallback.previewGlass
         UserSettings(
             theme = parseEnum(json.optString("theme"), fallback.theme),
             dynamicColor = json.optBoolean("dynamicColor", fallback.dynamicColor),
+            previewGlass = PreviewGlassSettings(
+                glassDensity = glass?.optDouble("glassDensity", glassDefaults.glassDensity.toDouble())
+                    ?.toFloat() ?: glassDefaults.glassDensity,
+                highlightStrength = glass?.optDouble(
+                    "highlightStrength",
+                    glassDefaults.highlightStrength.toDouble(),
+                )?.toFloat() ?: glassDefaults.highlightStrength,
+                refractionStrength = glass?.optDouble(
+                    "refractionStrength",
+                    glassDefaults.refractionStrength.toDouble(),
+                )?.toFloat() ?: glassDefaults.refractionStrength,
+                shadowStrength = glass?.optDouble(
+                    "shadowStrength",
+                    glassDefaults.shadowStrength.toDouble(),
+                )?.toFloat() ?: glassDefaults.shadowStrength,
+                cornerRadiusDp = glass?.optDouble(
+                    "cornerRadiusDp",
+                    glassDefaults.cornerRadiusDp.toDouble(),
+                )?.toFloat() ?: glassDefaults.cornerRadiusDp,
+            ).normalized(),
         )
     }.getOrDefault(fallback)
 }

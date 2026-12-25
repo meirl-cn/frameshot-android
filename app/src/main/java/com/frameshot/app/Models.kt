@@ -14,6 +14,7 @@ enum class ThemeMode(val label: String) {
 data class UserSettings(
     val theme: ThemeMode = ThemeMode.SYSTEM,
     val dynamicColor: Boolean = false,
+    val previewGlass: PreviewGlassSettings = PreviewGlassSettings(),
 )
 
 enum class Cutout(val label: String) {

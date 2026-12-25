@@ -15,7 +15,6 @@ import android.graphics.LinearGradient
 import android.graphics.Outline
 import android.graphics.Paint
 import android.graphics.PixelFormat
-import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
@@ -134,7 +133,11 @@ internal class ScreenshotPreviewOverlay(
     val isShowing: Boolean
         get() = card != null && !closing
 
-    fun show(screenshot: AutomaticScreenshot, thumbnail: Bitmap?): Boolean {
+    fun show(
+        screenshot: AutomaticScreenshot,
+        thumbnail: Bitmap?,
+        glassSettings: PreviewGlassSettings,
+    ): Boolean {
         if (!context.canShowScreenshotPreview()) return false
         dismiss(animated = false, rescan = false)
         persistentPreview = screenshot.mode == AutoScreenshotMode.PREVIEW_FIRST
@@ -142,6 +145,7 @@ internal class ScreenshotPreviewOverlay(
         activeDraft = screenshot.takeIf { persistentPreview }
 
         val palette = PreviewPalette.forContext(context)
+        val glass = glassSettings.normalized()
         val density = context.resources.displayMetrics.density
         val root = FrameLayout(context).apply {
             setPadding(
@@ -156,9 +160,10 @@ internal class ScreenshotPreviewOverlay(
         val panel = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(11), 0, dp(11), dp(11))
-            val radius = dpf(PANEL_RADIUS_DP.toFloat())
+            val radius = dpf(glass.cornerRadiusDp)
             background = LiquidGlassDrawable(
                 palette = palette,
+                settings = glass,
                 role = GlassRole.PANEL,
                 shape = GlassShape.ROUNDED,
                 cornerRadius = radius,
@@ -166,9 +171,10 @@ internal class ScreenshotPreviewOverlay(
             )
             outlineProvider = roundedOutlineProvider(radius)
             clipToOutline = true
-            elevation = dpf(8f)
-            outlineAmbientShadowColor = palette.shadow
-            outlineSpotShadowColor = palette.shadow
+            elevation = dpf(10f * glass.shadowStrength)
+            val shadow = scaleAlpha(palette.shadow, glass.shadowStrength)
+            outlineAmbientShadowColor = shadow
+            outlineSpotShadowColor = shadow
         }
         root.addView(
             panel,
@@ -230,7 +236,7 @@ internal class ScreenshotPreviewOverlay(
             contentDescription = "关闭截图预览"
             isClickable = true
             isFocusable = true
-            background = circularRipple(palette, GlassRole.CLOSE, palette.ripple)
+            background = circularRipple(palette, glass, GlassRole.CLOSE, palette.ripple)
             addPressMotion(0.86f, pressedRotation = -90f)
             setOnClickListener {
                 if (previewFirst && draftPending) {
@@ -365,7 +371,13 @@ internal class ScreenshotPreviewOverlay(
             val image = ImageView(context).apply {
                 setImageBitmap(thumbnail)
                 scaleType = ImageView.ScaleType.FIT_CENTER
-                background = rounded(palette.thumbnailFill, 15)
+                background = rounded(
+                    withAlpha(
+                        palette.glassTint,
+                        (glass.glassDensity * 0.88f * 255f).roundToInt(),
+                    ),
+                    15,
+                )
                 outlineProvider = roundedOutlineProvider(dpf(15f))
                 clipToOutline = true
                 foreground = RippleDrawable(
@@ -385,12 +397,15 @@ internal class ScreenshotPreviewOverlay(
                 setPadding(dp(4), dp(4), dp(4), dp(4))
                 background = LiquidGlassDrawable(
                     palette = palette,
+                    settings = glass,
                     role = GlassRole.BADGE,
                     shape = GlassShape.CIRCLE,
                     cornerRadius = dpf(12f),
                     density = density,
                 )
-                elevation = dpf(1f)
+                elevation = dpf(3f * glass.shadowStrength)
+                outlineAmbientShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
+                outlineSpotShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
                 isClickable = false
                 isFocusable = false
@@ -405,6 +420,7 @@ internal class ScreenshotPreviewOverlay(
                 val radius = dpf(18f)
                 background = LiquidGlassDrawable(
                     palette = palette,
+                    settings = glass,
                     role = GlassRole.THUMBNAIL,
                     shape = GlassShape.ROUNDED,
                     cornerRadius = radius,
@@ -412,7 +428,9 @@ internal class ScreenshotPreviewOverlay(
                 )
                 outlineProvider = roundedOutlineProvider(radius)
                 clipToOutline = true
-                elevation = dpf(1.5f)
+                elevation = dpf(4f * glass.shadowStrength)
+                outlineAmbientShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
+                outlineSpotShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
                 addView(
                     image,
                     FrameLayout.LayoutParams(
@@ -599,6 +617,7 @@ internal class ScreenshotPreviewOverlay(
                 R.drawable.ic_preview_save,
                 "保存",
                 palette,
+                glass,
                 GlassRole.ACCENT,
                 palette.ripple,
             ) { saveDraft() }
@@ -606,6 +625,7 @@ internal class ScreenshotPreviewOverlay(
                 R.drawable.ic_preview_edit,
                 "编辑",
                 palette,
+                glass,
                 GlassRole.NEUTRAL,
                 palette.ripple,
             ) { open(edit = true) }
@@ -614,6 +634,7 @@ internal class ScreenshotPreviewOverlay(
                 R.drawable.ic_preview_edit,
                 "编辑",
                 palette,
+                glass,
                 GlassRole.ACCENT,
                 palette.ripple,
             ) { open(edit = true) }
@@ -621,6 +642,7 @@ internal class ScreenshotPreviewOverlay(
                 R.drawable.ic_preview_view,
                 "查看",
                 palette,
+                glass,
                 GlassRole.NEUTRAL,
                 palette.ripple,
             ) { open(edit = false) }
@@ -629,6 +651,7 @@ internal class ScreenshotPreviewOverlay(
             R.drawable.ic_preview_delete,
             "删除",
             palette,
+            glass,
             GlassRole.DESTRUCTIVE,
             palette.ripple,
         ) {
@@ -643,6 +666,7 @@ internal class ScreenshotPreviewOverlay(
             R.drawable.ic_preview_cancel,
             "取消删除",
             palette,
+            glass,
             GlassRole.NEUTRAL,
             palette.ripple,
         ) {
@@ -656,6 +680,7 @@ internal class ScreenshotPreviewOverlay(
             R.drawable.ic_preview_confirm,
             "确认删除",
             palette,
+            glass,
             GlassRole.CONFIRM,
             palette.destructiveRipple,
         ) { confirmDelete() }
@@ -819,6 +844,7 @@ internal class ScreenshotPreviewOverlay(
         iconRes: Int,
         description: String,
         palette: PreviewPalette,
+        settings: PreviewGlassSettings,
         role: GlassRole,
         rippleColor: Int,
         action: () -> Unit,
@@ -830,7 +856,7 @@ internal class ScreenshotPreviewOverlay(
             contentDescription = description
             isClickable = true
             isFocusable = true
-            background = buttonRipple(palette, role, rippleColor)
+            background = buttonRipple(palette, settings, role, rippleColor)
             addPressScale(0.92f)
             setOnClickListener { action() }
         }
@@ -932,6 +958,7 @@ internal class ScreenshotPreviewOverlay(
 
     private fun buttonRipple(
         palette: PreviewPalette,
+        settings: PreviewGlassSettings,
         role: GlassRole,
         rippleColor: Int,
     ): RippleDrawable {
@@ -939,6 +966,7 @@ internal class ScreenshotPreviewOverlay(
         val inset = dp(2)
         val content = LiquidGlassDrawable(
             palette = palette,
+            settings = settings,
             role = role,
             shape = GlassShape.ROUNDED,
             cornerRadius = radius.toFloat(),
@@ -953,6 +981,7 @@ internal class ScreenshotPreviewOverlay(
 
     private fun circularRipple(
         palette: PreviewPalette,
+        settings: PreviewGlassSettings,
         role: GlassRole,
         rippleColor: Int,
     ): RippleDrawable {
@@ -960,6 +989,7 @@ internal class ScreenshotPreviewOverlay(
         val content = InsetDrawable(
             LiquidGlassDrawable(
                 palette = palette,
+                settings = settings,
                 role = role,
                 shape = GlassShape.CIRCLE,
                 cornerRadius = dpf(17f),
@@ -995,7 +1025,6 @@ internal class ScreenshotPreviewOverlay(
         const val CARD_WIDTH_DP = 196
         const val SHADOW_ROOM_DP = 8
         const val EDGE_MARGIN_DP = 12
-        const val PANEL_RADIUS_DP = 26
         const val ACTION_RADIUS_DP = 14
         const val THUMBNAIL_MAX_INNER_WIDTH_DP = 152f
         const val THUMBNAIL_MAX_INNER_HEIGHT_DP = 142f
@@ -1032,8 +1061,7 @@ private fun SourceCleanupResult.previewSubtitleColor(palette: PreviewPalette): I
 
 private data class PreviewPalette(
     val isDark: Boolean,
-    val panelStart: Int,
-    val panelEnd: Int,
+    val glassTint: Int,
     val panelOutline: Int,
     val shadow: Int,
     val textPrimary: Int,
@@ -1041,21 +1069,9 @@ private data class PreviewPalette(
     val successText: Int,
     val warningText: Int,
     val errorText: Int,
-    val closeFill: Int,
     val closeGlyph: Int,
-    val thumbnailFill: Int,
-    val thumbnailOutline: Int,
-    val neutralFill: Int,
-    val accentFill: Int,
-    val destructiveFill: Int,
-    val confirmFill: Int,
     val ripple: Int,
     val destructiveRipple: Int,
-    val editBadgeFill: Int,
-    val iceGlow: Int,
-    val lavenderGlow: Int,
-    val rimHighlight: Int,
-    val rimShadow: Int,
 ) {
     companion object {
         fun forContext(context: Context): PreviewPalette {
@@ -1064,58 +1080,32 @@ private data class PreviewPalette(
             return if (dark) {
                 PreviewPalette(
                     isDark = true,
-                    panelStart = 0xDA17243F.toInt(),
-                    panelEnd = 0xD02B244D.toInt(),
-                    panelOutline = 0x9BCFE4FF.toInt(),
-                    shadow = 0xB300050D.toInt(),
-                    textPrimary = 0xFFF8FBFF.toInt(),
-                    textSecondary = 0xFFD3DDF4.toInt(),
-                    successText = 0xFF77E8BC.toInt(),
-                    warningText = 0xFFFFD07A.toInt(),
-                    errorText = 0xFFFF9BB3.toInt(),
-                    closeFill = 0xB8253460.toInt(),
-                    closeGlyph = 0xFFF5F7FF.toInt(),
-                    thumbnailFill = 0xBF10182B.toInt(),
-                    thumbnailOutline = 0x80B9D8FF.toInt(),
-                    neutralFill = 0xAB303A63.toInt(),
-                    accentFill = 0xC04558D1.toInt(),
-                    destructiveFill = 0xAD7F294A.toInt(),
-                    confirmFill = 0xE6B52652.toInt(),
-                    ripple = 0x4DE8F1FF,
+                    glassTint = 0xFF171A22.toInt(),
+                    panelOutline = 0xFFF3F7FF.toInt(),
+                    shadow = 0xC2000207.toInt(),
+                    textPrimary = 0xFFF8FAFD.toInt(),
+                    textSecondary = 0xFFD6DDE8.toInt(),
+                    successText = 0xFF76E2B8.toInt(),
+                    warningText = 0xFFFFD27C.toInt(),
+                    errorText = 0xFFFFA0B5.toInt(),
+                    closeGlyph = 0xFFF7F9FD.toInt(),
+                    ripple = 0x52EAF2FF,
                     destructiveRipple = 0x66FFD7E3,
-                    editBadgeFill = 0xE53F58CA.toInt(),
-                    iceGlow = 0x4D88D7FF,
-                    lavenderGlow = 0x529B84FF,
-                    rimHighlight = 0xE6FFFFFF.toInt(),
-                    rimShadow = 0x8C030817.toInt(),
                 )
             } else {
                 PreviewPalette(
                     isDark = false,
-                    panelStart = 0xCFF7FAFF.toInt(),
-                    panelEnd = 0xC9F3F0FF.toInt(),
-                    panelOutline = 0x997480C4.toInt(),
-                    shadow = 0x38332C78,
-                    textPrimary = 0xFF1B1930.toInt(),
-                    textSecondary = 0xFF4C4868.toInt(),
-                    successText = 0xFF167A58.toInt(),
-                    warningText = 0xFFA35B06.toInt(),
-                    errorText = 0xFFB4234D.toInt(),
-                    closeFill = 0xE8FFFFFF.toInt(),
-                    closeGlyph = 0xFF2F2A50.toInt(),
-                    thumbnailFill = 0xD1F6F8FF.toInt(),
-                    thumbnailOutline = 0x8A7380C4.toInt(),
-                    neutralFill = 0xBAFFFFFF.toInt(),
-                    accentFill = 0xBF8A9BFF.toInt(),
-                    destructiveFill = 0xB8FFDCE6.toInt(),
-                    confirmFill = 0xEBB52850.toInt(),
-                    ripple = 0x46515FC8,
-                    destructiveRipple = 0x52C32858,
-                    editBadgeFill = 0xE54A5AC9.toInt(),
-                    iceGlow = 0x668AD8FF,
-                    lavenderGlow = 0x6D9A82FF,
-                    rimHighlight = 0xF2FFFFFF.toInt(),
-                    rimShadow = 0x45323A73,
+                    glassTint = 0xFFF6F8FB.toInt(),
+                    panelOutline = 0xFFFFFFFF.toInt(),
+                    shadow = 0x4D161B24,
+                    textPrimary = 0xFF151922.toInt(),
+                    textSecondary = 0xFF4D5665.toInt(),
+                    successText = 0xFF137A58.toInt(),
+                    warningText = 0xFF9B5A07.toInt(),
+                    errorText = 0xFFB12548.toInt(),
+                    closeGlyph = 0xFF242A35.toInt(),
+                    ripple = 0x46536D9A,
+                    destructiveRipple = 0x50C72B4E,
                 )
             }
         }
@@ -1137,6 +1127,7 @@ private enum class GlassShape { ROUNDED, CIRCLE }
 
 private class LiquidGlassDrawable(
     private val palette: PreviewPalette,
+    private val settings: PreviewGlassSettings,
     private val role: GlassRole,
     private val shape: GlassShape,
     private val cornerRadius: Float,
@@ -1158,13 +1149,10 @@ private class LiquidGlassDrawable(
     private var cacheDirty = true
     private var cachedPressed = false
 
-    private var fillShader: Shader? = null
-    private var iceGlowShader: Shader? = null
-    private var lavenderGlowShader: Shader? = null
-    private var topSheenShader: Shader? = null
-    private var diagonalSheenShader: Shader? = null
-    private var bottomShadeShader: Shader? = null
-    private var outerRimColor = 0
+    private var baseFillColor = 0
+    private var sheenShader: Shader? = null
+    private var depthShader: Shader? = null
+    private var outerRimShader: Shader? = null
     private var innerRimShader: Shader? = null
     private var bottomRimShader: Shader? = null
 
@@ -1224,50 +1212,46 @@ private class LiquidGlassDrawable(
         if (drawBounds.width() <= 0f || drawBounds.height() <= 0f) return
         updateCache()
 
-        val baseShader = fillShader ?: return
-        fillPaint.shader = baseShader
+        fillPaint.shader = null
+        fillPaint.color = baseFillColor
         fillPaint.style = Paint.Style.FILL
         fillPaint.alpha = drawAlpha
         drawGlassShape(canvas, fillPaint)
 
         detailPaint.style = Paint.Style.FILL
         detailPaint.alpha = drawAlpha
-        detailPaint.shader = iceGlowShader
+        detailPaint.shader = sheenShader
         drawGlassShape(canvas, detailPaint)
-        detailPaint.shader = lavenderGlowShader
-        drawGlassShape(canvas, detailPaint)
-        detailPaint.shader = topSheenShader
-        drawGlassShape(canvas, detailPaint)
-        detailPaint.shader = diagonalSheenShader
-        drawGlassShape(canvas, detailPaint)
-        detailPaint.shader = bottomShadeShader
+        detailPaint.shader = depthShader
         drawGlassShape(canvas, detailPaint)
 
         if (pressed) {
             detailPaint.shader = null
-            detailPaint.color = withAlpha(palette.rimHighlight, 25)
+            detailPaint.color = withAlpha(
+                palette.panelOutline,
+                (18 + 18 * settings.highlightStrength).roundToInt(),
+            )
             detailPaint.alpha = drawAlpha
             drawGlassShape(canvas, detailPaint)
         }
 
-        val outerStroke = 1.15f * density
-        rimPaint.shader = null
-        rimPaint.color = outerRimColor
+        val outerStroke = (0.9f + 0.35f * settings.refractionStrength) * density
+        rimPaint.shader = outerRimShader
         rimPaint.alpha = drawAlpha
         rimPaint.strokeWidth = outerStroke
         drawGlassStroke(canvas, outerStroke / 2f, rimPaint)
 
-        val innerStroke = 0.72f * density
+        val innerStroke = (0.55f + 0.28f * settings.refractionStrength) * density
         rimPaint.shader = innerRimShader
         rimPaint.alpha = drawAlpha
         rimPaint.strokeWidth = innerStroke
-        drawGlassStroke(canvas, 1.25f * density + innerStroke / 2f, rimPaint)
+        drawGlassStroke(canvas, 1.15f * density + innerStroke / 2f, rimPaint)
 
-        val bottomStroke = 0.8f * density
+        val bottomStroke = (0.58f + 0.30f * settings.refractionStrength) * density
         rimPaint.shader = bottomRimShader
         rimPaint.alpha = drawAlpha
         rimPaint.strokeWidth = bottomStroke
-        drawGlassStroke(canvas, 1.1f * density + bottomStroke / 2f, rimPaint)
+        drawGlassStroke(canvas, 1.05f * density + bottomStroke / 2f, rimPaint)
     }
 
     private fun updateCache() {
@@ -1281,168 +1265,134 @@ private class LiquidGlassDrawable(
         val height = bottom - top
         if (width <= 0f || height <= 0f) return
 
-        val rawStart = when (role) {
-            GlassRole.PANEL -> palette.panelStart
-            GlassRole.THUMBNAIL -> palette.thumbnailFill
-            GlassRole.BADGE -> palette.editBadgeFill
-            GlassRole.CLOSE -> palette.closeFill
-            GlassRole.NEUTRAL -> palette.neutralFill
-            GlassRole.ACCENT -> palette.accentFill
-            GlassRole.DESTRUCTIVE -> palette.destructiveFill
-            GlassRole.CONFIRM -> palette.confirmFill
+        val roleScale = when (role) {
+            GlassRole.PANEL -> 1.00f
+            GlassRole.THUMBNAIL -> 0.86f
+            GlassRole.BADGE -> 0.84f
+            GlassRole.CLOSE -> 0.82f
+            GlassRole.NEUTRAL -> 0.62f
+            GlassRole.ACCENT -> 0.68f
+            GlassRole.DESTRUCTIVE -> 0.62f
+            GlassRole.CONFIRM -> 0.80f
         }
-        val rawEnd = if (role == GlassRole.PANEL) {
-            palette.panelEnd
-        } else {
-            blendRgb(rawStart, palette.panelEnd, if (palette.isDark) 0.20f else 0.14f)
+        val semanticBlend = when (role) {
+            GlassRole.ACCENT -> if (palette.isDark) {
+                0xFF4672D9.toInt() to 0.18f
+            } else {
+                0xFF3767D4.toInt() to 0.15f
+            }
+            GlassRole.DESTRUCTIVE -> if (palette.isDark) {
+                0xFFC63D5C.toInt() to 0.18f
+            } else {
+                0xFFBC2D4F.toInt() to 0.16f
+            }
+            GlassRole.CONFIRM -> if (palette.isDark) {
+                0xFFD03959.toInt() to 0.28f
+            } else {
+                0xFFC22548.toInt() to 0.24f
+            }
+            else -> palette.glassTint to 0f
         }
-        val startColor = glassColor(rawStart)
-        val endColor = glassColor(rawEnd)
-        val topColor = if (pressed) blendRgb(startColor, Color.WHITE, 0.10f) else startColor
-        val bottomColor = if (pressed) blendRgb(endColor, Color.WHITE, 0.06f) else endColor
-        fillShader = LinearGradient(
+        val tintRgb = blendRgb(palette.glassTint, semanticBlend.first, semanticBlend.second)
+        val densityValue = (settings.glassDensity + if (pressed) 0.07f else 0f).coerceIn(0f, 0.90f)
+        baseFillColor = withAlpha(
+            tintRgb,
+            (densityValue * roleScale * 255f).roundToInt().coerceIn(0, 255),
+        )
+
+        val highlight = settings.highlightStrength.coerceIn(0f, 1f)
+        val refraction = settings.refractionStrength.coerceIn(0f, 1f)
+        val bright = palette.panelOutline
+        val darkEdge = if (palette.isDark) 0xFF020305.toInt() else 0xFF3E4C61.toInt()
+        val pressBoost = if (pressed) 1f else 0f
+
+        val sheenPeak = (
+            (if (palette.isDark) 64f else 104f) * highlight + pressBoost * 10f
+        ).roundToInt().coerceIn(0, 255)
+        val sheenColor = withAlpha(bright, sheenPeak)
+        sheenShader = LinearGradient(
+            left,
+            top,
+            left,
+            top + maxOf(height * 0.68f, 1f),
+            intArrayOf(
+                sheenColor,
+                withAlpha(sheenColor, (sheenPeak * 0.28f).roundToInt()),
+                withAlpha(sheenColor, 0),
+            ),
+            floatArrayOf(0f, 0.34f, 1f),
+            Shader.TileMode.CLAMP,
+        )
+
+        val depthAlpha = (
+            (if (palette.isDark) 62f else 38f) * refraction * (if (pressed) 0.82f else 1f)
+        ).roundToInt().coerceIn(0, 255)
+        val depthColor = withAlpha(darkEdge, depthAlpha)
+        depthShader = LinearGradient(
+            left,
+            top + height * 0.52f,
+            left,
+            bottom,
+            withAlpha(depthColor, 0),
+            depthColor,
+            Shader.TileMode.CLAMP,
+        )
+
+        val outerHighlight = (
+            (if (palette.isDark) 160f else 202f) * (0.35f + 0.65f * refraction) +
+                pressBoost * 18f
+        ).roundToInt().coerceIn(0, 255)
+        val outerDark = (
+            (if (palette.isDark) 104f else 78f) * refraction
+        ).roundToInt().coerceIn(0, 255)
+        outerRimShader = LinearGradient(
             left,
             top,
             right,
             bottom,
-            topColor,
-            bottomColor,
-            Shader.TileMode.CLAMP,
-        )
-
-        val glowStrength = when (role) {
-            GlassRole.PANEL -> 1f
-            GlassRole.THUMBNAIL -> 0.55f
-            GlassRole.BADGE -> 0.86f
-            GlassRole.CLOSE -> 0.78f
-            GlassRole.NEUTRAL -> 0.64f
-            GlassRole.ACCENT -> 0.82f
-            GlassRole.DESTRUCTIVE -> 0.68f
-            GlassRole.CONFIRM -> 0.50f
-        } * (if (palette.isDark) 0.70f else 1f) *
-            0.84f
-        val pressGlow = if (pressed) 1.08f else 1f
-        val iceColor = scaleAlpha(palette.iceGlow, glowStrength * pressGlow)
-        val lavenderColor = scaleAlpha(palette.lavenderGlow, glowStrength * pressGlow)
-        val glowRadius = maxOf(width, height).coerceAtLeast(1f) *
-            (if (shape == GlassShape.CIRCLE) 0.72f else 0.94f)
-        iceGlowShader = RadialGradient(
-            left + width * 0.16f,
-            top + height * 0.06f,
-            glowRadius,
-            iceColor,
-            withAlpha(iceColor, 0),
-            Shader.TileMode.CLAMP,
-        )
-        lavenderGlowShader = RadialGradient(
-            left + width * 0.88f,
-            top + height * 0.92f,
-            glowRadius * 0.9f,
-            lavenderColor,
-            withAlpha(lavenderColor, 0),
-            Shader.TileMode.CLAMP,
-        )
-
-        val baseSheen = when (role) {
-            GlassRole.PANEL -> if (palette.isDark) 44 else 112
-            GlassRole.THUMBNAIL -> if (palette.isDark) 32 else 48
-            GlassRole.BADGE -> if (palette.isDark) 62 else 142
-            GlassRole.CLOSE -> if (palette.isDark) 56 else 124
-            GlassRole.NEUTRAL -> if (palette.isDark) 32 else 78
-            GlassRole.ACCENT -> if (palette.isDark) 34 else 106
-            GlassRole.DESTRUCTIVE -> if (palette.isDark) 30 else 88
-            GlassRole.CONFIRM -> if (palette.isDark) 38 else 96
-        }
-        val pressSheen = if (pressed) (if (palette.isDark) 14 else 24) else 0
-        val sheenAlpha = (baseSheen + pressSheen).coerceIn(0, 255)
-        val sheenColor = withAlpha(palette.rimHighlight, sheenAlpha)
-        topSheenShader = LinearGradient(
-            left,
-            top,
-            left + width * 0.30f,
-            top + height * 0.62f,
             intArrayOf(
-                sheenColor,
-                scaleAlpha(sheenColor, 0.22f),
-                withAlpha(sheenColor, 0),
+                withAlpha(bright, outerHighlight),
+                withAlpha(bright, (outerHighlight * 0.46f).roundToInt()),
+                withAlpha(darkEdge, outerDark),
             ),
-            floatArrayOf(0f, 0.42f, 1f),
-            Shader.TileMode.CLAMP,
-        )
-        val streakColor = withAlpha(sheenColor, (sheenAlpha * 0.28f).roundToInt())
-        diagonalSheenShader = LinearGradient(
-            left,
-            top,
-            left + width * 0.75f,
-            top + height * 0.50f,
-            intArrayOf(
-                withAlpha(streakColor, 0),
-                streakColor,
-                withAlpha(streakColor, 0),
-            ),
-            floatArrayOf(0f, 0.46f, 1f),
+            floatArrayOf(0f, 0.56f, 1f),
             Shader.TileMode.CLAMP,
         )
 
-        val shadeScale = 0.66f * (if (pressed) 0.76f else 1f)
-        val shadeColor = scaleAlpha(palette.rimShadow, shadeScale)
-        bottomShadeShader = LinearGradient(
-            left,
-            top + height * 0.54f,
-            left,
-            bottom,
-            withAlpha(shadeColor, 0),
-            shadeColor,
-            Shader.TileMode.CLAMP,
-        )
-
-        val baseRim = when (role) {
-            GlassRole.THUMBNAIL -> palette.thumbnailOutline
-            GlassRole.BADGE, GlassRole.CONFIRM -> palette.rimHighlight
-            else -> palette.panelOutline
-        }
-        val rimBoost = 24 + if (pressed) 22 else 0
-        outerRimColor = withAlpha(baseRim, Color.alpha(baseRim) + rimBoost)
-
-        val innerAlpha = when (role) {
-            GlassRole.PANEL -> 150
-            GlassRole.THUMBNAIL -> 110
-            GlassRole.BADGE -> 190
-            GlassRole.CLOSE -> 170
-            GlassRole.NEUTRAL -> 135
-            GlassRole.ACCENT -> 165
-            GlassRole.DESTRUCTIVE -> 140
-            GlassRole.CONFIRM -> 190
-        } + if (pressed) 20 else 0
-        val innerColor = withAlpha(palette.rimHighlight, innerAlpha)
+        val innerPeak = (
+            (if (palette.isDark) 126f else 148f) * refraction + pressBoost * 16f
+        ).roundToInt().coerceIn(0, 255)
+        val innerColor = withAlpha(bright, innerPeak)
         innerRimShader = LinearGradient(
             left,
             top,
             right,
             bottom,
-            innerColor,
-            withAlpha(innerColor, innerAlpha / 5),
+            intArrayOf(
+                innerColor,
+                withAlpha(innerColor, (innerPeak * 0.24f).roundToInt()),
+                withAlpha(innerColor, 0),
+            ),
+            floatArrayOf(0f, 0.50f, 1f),
             Shader.TileMode.CLAMP,
         )
 
-        val bounceColor = scaleAlpha(palette.iceGlow, 1.05f)
+        val bottomAlpha = (
+            (if (palette.isDark) 108f else 78f) * refraction
+        ).roundToInt().coerceIn(0, 255)
+        val bottomColor = withAlpha(darkEdge, bottomAlpha)
         bottomRimShader = LinearGradient(
             left,
             top,
             left,
             bottom,
-            withAlpha(bounceColor, 0),
-            bounceColor,
+            withAlpha(bottomColor, 0),
+            bottomColor,
             Shader.TileMode.CLAMP,
         )
 
         cacheDirty = false
         cachedPressed = pressed
-    }
-
-    private fun glassColor(color: Int): Int {
-        val pressBoost = if (pressed) 10 else 0
-        return withAlpha(color, Color.alpha(color) + pressBoost)
     }
 
     private fun drawGlassShape(canvas: Canvas, paint: Paint) {
