@@ -144,6 +144,7 @@ private fun encodeSettings(settings: UserSettings): String = JSONObject().apply 
         "previewGlass",
         JSONObject().apply {
             put("glassDensity", settings.previewGlass.glassDensity)
+            put("frostStrength", settings.previewGlass.frostStrength)
             put("highlightStrength", settings.previewGlass.highlightStrength)
             put("refractionStrength", settings.previewGlass.refractionStrength)
             put("shadowStrength", settings.previewGlass.shadowStrength)
@@ -165,6 +166,10 @@ private fun decodeSettings(raw: String?): UserSettings {
             previewGlass = PreviewGlassSettings(
                 glassDensity = glass?.optDouble("glassDensity", glassDefaults.glassDensity.toDouble())
                     ?.toFloat() ?: glassDefaults.glassDensity,
+                frostStrength = glass?.optDouble(
+                    "frostStrength",
+                    glassDefaults.frostStrength.toDouble(),
+                )?.toFloat() ?: glassDefaults.frostStrength,
                 highlightStrength = glass?.optDouble(
                     "highlightStrength",
                     glassDefaults.highlightStrength.toDouble(),

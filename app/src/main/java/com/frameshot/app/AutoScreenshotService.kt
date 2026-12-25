@@ -366,10 +366,14 @@ class AutoScreenshotService : Service() {
         val glassSettings = runCatching {
             store.settings.first().previewGlass
         }.getOrDefault(PreviewGlassSettings()).normalized()
+        val screenBackdrop = runCatching {
+            files.decodeForDisplay(screenshot.editSource, longEdge = 1440)?.bitmap
+        }.getOrNull()
         previewVisible = true
         activePreviewSourceKey = screenshot.sourceKey
         overlaySourceKey = screenshot.sourceKey
         var attached = false
+        var backdropOwnedByOverlay = false
         try {
             withContext(Dispatchers.Main) {
                 val overlay = previewOverlay ?: ScreenshotPreviewOverlay(
@@ -419,13 +423,20 @@ class AutoScreenshotService : Service() {
                         if (rescan) changes.trySend(Unit)
                     },
                 ).also { previewOverlay = it }
-                attached = overlay.show(screenshot, thumbnail, glassSettings)
+                attached = overlay.show(screenshot, thumbnail, glassSettings, screenBackdrop)
+                backdropOwnedByOverlay = attached
                 previewVisible = overlay.isShowing && attached
             }
         } catch (failure: CancellationException) {
+            if (!backdropOwnedByOverlay && screenBackdrop != null && !screenBackdrop.isRecycled) {
+                screenBackdrop.recycle()
+            }
             previewVisible = false
             throw failure
         } catch (failure: Exception) {
+            if (!backdropOwnedByOverlay && screenBackdrop != null && !screenBackdrop.isRecycled) {
+                screenBackdrop.recycle()
+            }
             Log.w(TAG, "Could not show screenshot preview overlay", failure)
             previewVisible = false
         }

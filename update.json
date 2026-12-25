@@ -1,12 +1,10 @@
 {
-  "versionCode": 10,
-  "versionName": "1.2.7",
-  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.7/FrameShot-1.2.7-release.apk",
+  "versionCode": 11,
+  "versionName": "1.2.8",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.8/FrameShot-1.2.8-release.apk",
   "changelog": [
-    "新增「预览优先 / 自动保存」两种截图自动加壳流程",
-    "支持「只保留加壳成品」，保存成功后清理系统原截图",
-    "预览小窗支持保存、编辑、查看与删除，并升级关闭按钮",
-    "监听通知支持滑动收起，收起后不再反复弹出",
-    "完善首次启动权限引导与全屏沉浸式系统栏适配"
+    "修复自动加壳预览小窗纯白问题，升级为透射原屏内容的柔焦液态玻璃",
+    "小窗材质新增柔焦参数，可调节透射、高光、折射、阴影与圆角",
+    "优化预览面板及悬浮操作按钮的透明层次、染色与边缘高光"
   ]
 }

@@ -31,6 +31,7 @@ import kotlin.math.roundToInt
  */
 data class PreviewGlassSettings(
     val glassDensity: Float = 0.54f,
+    val frostStrength: Float = 0.58f,
     val highlightStrength: Float = 0.72f,
     val refractionStrength: Float = 0.72f,
     val shadowStrength: Float = 0.58f,
@@ -39,6 +40,8 @@ data class PreviewGlassSettings(
     fun normalized(): PreviewGlassSettings = copy(
         glassDensity = glassDensity.finiteOr(Default.glassDensity)
             .coerceIn(MinGlassDensity, MaxGlassDensity),
+        frostStrength = frostStrength.finiteOr(Default.frostStrength)
+            .coerceIn(MinFrostStrength, MaxFrostStrength),
         highlightStrength = highlightStrength.finiteOr(Default.highlightStrength)
             .coerceIn(MinHighlightStrength, MaxHighlightStrength),
         refractionStrength = refractionStrength.finiteOr(Default.refractionStrength)
@@ -53,6 +56,8 @@ data class PreviewGlassSettings(
         val Default = PreviewGlassSettings()
         const val MinGlassDensity = 0.34f
         const val MaxGlassDensity = 0.78f
+        const val MinFrostStrength = 0f
+        const val MaxFrostStrength = 1f
         const val MinHighlightStrength = 0.15f
         const val MaxHighlightStrength = 1f
         const val MinRefractionStrength = 0.15f
@@ -157,6 +162,13 @@ internal fun PreviewGlassSettingsCard(
                 format = { "${(it * 100f).roundToInt()}%" },
                 onFinished = { onChange(draft.normalized()) },
             ) { value -> draft = draft.copy(glassDensity = value) }
+            SliderRow(
+                label = "柔焦",
+                value = draft.frostStrength,
+                range = PreviewGlassSettings.MinFrostStrength..PreviewGlassSettings.MaxFrostStrength,
+                format = { "${(it * 100f).roundToInt()}%" },
+                onFinished = { onChange(draft.normalized()) },
+            ) { value -> draft = draft.copy(frostStrength = value) }
             SliderRow(
                 label = "高光",
                 value = draft.highlightStrength,
