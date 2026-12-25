@@ -66,6 +66,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -398,56 +399,20 @@ private fun HomeHeader(onSettings: () -> Unit) {
 
 @Composable
 private fun BrandMark(modifier: Modifier = Modifier) {
-    val palette = LocalFrameShotPalette.current
     val shape = RoundedCornerShape(14.dp)
-    val innerShape = RoundedCornerShape(10.dp)
 
     Box(
         modifier = modifier
             .size(42.dp)
-            .liquidGlass(shape = shape, tone = GlassTone.CLEAR)
-            .padding(4.dp)
-            .clip(innerShape)
-            .background(Brush.linearGradient(palette.brandGradient), innerShape),
+            .liquidGlass(shape = shape, tone = GlassTone.CLEAR),
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(modifier = Modifier.size(25.dp)) {
-            val w = size.width
-            val h = size.height
-            val ink = palette.brandForeground
-            val fineStroke = Stroke(width = 1.35.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-
-            drawRoundRect(
-                color = ink.copy(alpha = 0.58f),
-                topLeft = Offset(w * 0.12f, h * 0.23f),
-                size = Size(w * 0.62f, h * 0.62f),
-                cornerRadius = CornerRadius(w * 0.13f, w * 0.13f),
-                style = fineStroke,
-            )
-            drawRoundRect(
-                color = ink,
-                topLeft = Offset(w * 0.28f, h * 0.08f),
-                size = Size(w * 0.56f, h * 0.84f),
-                cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
-                style = Stroke(width = 1.8.dp.toPx()),
-            )
-            drawCircle(
-                color = ink,
-                radius = 1.15.dp.toPx(),
-                center = Offset(w * 0.56f, h * 0.18f),
-            )
-            val landscape = Path().apply {
-                moveTo(w * 0.39f, h * 0.67f)
-                lineTo(w * 0.49f, h * 0.55f)
-                lineTo(w * 0.58f, h * 0.63f)
-                lineTo(w * 0.69f, h * 0.49f)
-            }
-            drawPath(
-                path = landscape,
-                color = ink.copy(alpha = 0.92f),
-                style = Stroke(width = 1.45.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-            )
-        }
+        Image(
+            painter = painterResource(R.drawable.ic_launcher),
+            contentDescription = null,
+            modifier = Modifier.size(34.dp),
+            contentScale = ContentScale.Fit,
+        )
     }
 }
 

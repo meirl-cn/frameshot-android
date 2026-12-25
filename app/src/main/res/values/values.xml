@@ -1,6 +1,5 @@
 <resources>
     <string name="app_name">壳图</string>
-    <color name="ic_launcher_background">#E59B9F</color>
     <style name="Theme.FrameShot" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
         <item name="android:windowBackground">@drawable/launch_background</item>
