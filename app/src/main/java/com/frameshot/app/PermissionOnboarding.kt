@@ -90,6 +90,7 @@ internal fun PermissionOnboardingDialog(
     var photoAccess by remember { mutableStateOf(readPhotoAccess(context)) }
     var notificationsReady by remember { mutableStateOf(notificationsAllowed(context)) }
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var backgroundWhitelisted by remember { mutableStateOf(isBackgroundWhitelisted(context)) }
     var fileAccessReady by remember {
         mutableStateOf(AutoScreenshotMonitor.canDeleteOriginalScreenshots(context))
     }
@@ -113,6 +114,7 @@ internal fun PermissionOnboardingDialog(
         photoAccess = readPhotoAccess(context)
         notificationsReady = notificationsAllowed(context)
         overlayAllowed = Settings.canDrawOverlays(context)
+        backgroundWhitelisted = isBackgroundWhitelisted(context)
         fileAccessReady = AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)
     }
 
@@ -243,6 +245,34 @@ internal fun PermissionOnboardingDialog(
                     ) {
                         Text(
                             text = "去开启",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+
+            PermissionRow(
+                glyph = Glyph.Shield,
+                title = "后台白名单（建议）",
+                description = if (backgroundWhitelisted) {
+                    "已加入系统电池白名单，可减少自动加壳被后台清理"
+                } else {
+                    "允许壳图在后台持续运行，保障截图自动加壳"
+                },
+                granted = backgroundWhitelisted,
+            ) {
+                if (backgroundWhitelisted) {
+                    PermissionStatus(text = "已加入", granted = true)
+                } else {
+                    GlassButton(
+                        onClick = { requestBackgroundWhitelist(context) },
+                        shape = RoundedCornerShape(14.dp),
+                        tone = GlassTone.CLEAR,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = "去添加",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                         )

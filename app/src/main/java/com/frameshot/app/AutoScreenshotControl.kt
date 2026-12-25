@@ -60,6 +60,7 @@ internal fun AutoScreenshotControl(
     modifier: Modifier = Modifier,
     offerOverlayPermission: Boolean = true,
     showWorkflowSettings: Boolean = false,
+    showBackgroundWhitelistGuide: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -67,6 +68,7 @@ internal fun AutoScreenshotControl(
     val monitorState by AutoScreenshotMonitor.state.collectAsStateWithLifecycle()
     var photoAvailable by remember { mutableStateOf(AutoScreenshotMonitor.hasReadPermission(context)) }
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
+    var backgroundWhitelisted by remember { mutableStateOf(isBackgroundWhitelisted(context)) }
     var permissionNotice by remember { mutableStateOf<String?>(null) }
     var showSettingsAction by remember { mutableStateOf(false) }
     var permissionAttempted by remember { mutableStateOf(false) }
@@ -194,6 +196,7 @@ internal fun AutoScreenshotControl(
                 val notificationReady = notificationsAllowed(context)
                 photoAvailable = photoReady
                 overlayAllowed = Settings.canDrawOverlays(context)
+                backgroundWhitelisted = isBackgroundWhitelisted(context)
                 saveMode = AutoScreenshotMonitor.saveMode(context)
                 onlyKeepFramed = AutoScreenshotMonitor.onlyKeepFramed(context)
                 fileAccessAllowed = AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)
@@ -499,6 +502,45 @@ internal fun AutoScreenshotControl(
                     fontWeight = FontWeight.Medium,
                     color = colors.primary,
                 )
+            }
+        }
+        if (enabled && showBackgroundWhitelistGuide && !backgroundWhitelisted) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                    .liquidGlass(
+                        shape = RoundedCornerShape(16.dp),
+                        tone = GlassTone.CLEAR,
+                    )
+                    .padding(12.dp),
+            ) {
+                Text(
+                    text = "建议加入后台白名单",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = "避免系统省电策略暂停截图监听；如系统还有「后台高耗电 / 自启动」选项，请一并允许。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(9.dp))
+                GlassButton(
+                    onClick = { requestBackgroundWhitelist(context) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 46.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    tone = GlassTone.ACCENT,
+                ) {
+                    Text(
+                        text = "加入后台白名单",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
     }
