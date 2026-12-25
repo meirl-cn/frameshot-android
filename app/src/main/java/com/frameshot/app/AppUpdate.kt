@@ -1,6 +1,9 @@
 package com.frameshot.app
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -146,5 +149,16 @@ internal object AppUpdateRepository {
     }
 }
 
-internal fun openUpdateDownloadLink(context: Context, url: String): Boolean =
-    openBuiltInBrowser(context, url)
+internal fun openUpdateDownloadLink(context: Context, url: String): Boolean {
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+    }
+    return try {
+        context.startActivity(intent)
+        true
+    } catch (_: ActivityNotFoundException) {
+        false
+    } catch (_: SecurityException) {
+        false
+    }
+}
