@@ -335,7 +335,10 @@ internal class ScreenshotPreviewOverlay(
                 addPressScale(0.985f)
                 setOnClickListener { open(edit = true) }
             }
-            val editBadge = GlyphView(context, PreviewGlyph.EDIT, palette.editBadgeGlyph).apply {
+            val editBadge = ImageView(context).apply {
+                setImageResource(R.drawable.ic_preview_edit)
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(5), dp(5), dp(5), dp(5))
                 background = LiquidGlassDrawable(
                     palette = palette,
                     role = GlassRole.BADGE,
@@ -527,21 +530,41 @@ internal class ScreenshotPreviewOverlay(
 
         if (previewFirst) {
             primaryActionButtons += actions.addAction(
-                "保存", palette, GlassRole.ACCENT, palette.accentText, palette.ripple,
+                R.drawable.ic_preview_save,
+                "保存",
+                palette,
+                GlassRole.ACCENT,
+                palette.ripple,
             ) { saveDraft() }
             primaryActionButtons += actions.addAction(
-                "编辑", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
+                R.drawable.ic_preview_edit,
+                "编辑",
+                palette,
+                GlassRole.NEUTRAL,
+                palette.ripple,
             ) { open(edit = true) }
         } else {
             primaryActionButtons += actions.addAction(
-                "编辑", palette, GlassRole.ACCENT, palette.accentText, palette.ripple,
+                R.drawable.ic_preview_edit,
+                "编辑",
+                palette,
+                GlassRole.ACCENT,
+                palette.ripple,
             ) { open(edit = true) }
             primaryActionButtons += actions.addAction(
-                "查看", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
+                R.drawable.ic_preview_view,
+                "查看",
+                palette,
+                GlassRole.NEUTRAL,
+                palette.ripple,
             ) { open(edit = false) }
         }
         primaryActionButtons += actions.addAction(
-            "删除", palette, GlassRole.DESTRUCTIVE, palette.destructiveText, palette.ripple,
+            R.drawable.ic_preview_delete,
+            "删除",
+            palette,
+            GlassRole.DESTRUCTIVE,
+            palette.ripple,
         ) {
             if (!deleting && !saving) {
                 updateHeader(deleteTitle, deleteHint)
@@ -551,7 +574,11 @@ internal class ScreenshotPreviewOverlay(
             }
         }
         confirmActionButtons += confirmActions.addAction(
-            "取消", palette, GlassRole.NEUTRAL, palette.neutralText, palette.ripple,
+            R.drawable.ic_preview_cancel,
+            "取消删除",
+            palette,
+            GlassRole.NEUTRAL,
+            palette.ripple,
         ) {
             if (!deleting && !saving) {
                 resetHeader()
@@ -560,10 +587,10 @@ internal class ScreenshotPreviewOverlay(
             }
         }
         confirmActionButtons += confirmActions.addAction(
+            R.drawable.ic_preview_confirm,
             "确认删除",
             palette,
             GlassRole.CONFIRM,
-            palette.destructiveTextOnFill,
             palette.destructiveRipple,
         ) { confirmDelete() }
 
@@ -677,16 +704,18 @@ internal class ScreenshotPreviewOverlay(
     }
 
     private fun LinearLayout.addAction(
-        text: String,
+        iconRes: Int,
+        description: String,
         palette: PreviewPalette,
         role: GlassRole,
-        color: Int,
         rippleColor: Int,
         action: () -> Unit,
-    ): TextView {
-        val button = label(text, color, 13f).apply {
-            gravity = Gravity.CENTER
-            enableAutoSize(10, 13)
+    ): ImageView {
+        val button = ImageView(context).apply {
+            setImageResource(iconRes)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(13), dp(13), dp(13), dp(13))
+            contentDescription = description
             isClickable = true
             isFocusable = true
             background = buttonRipple(palette, role, rippleColor)
@@ -890,17 +919,12 @@ private data class PreviewPalette(
     val thumbnailFill: Int,
     val thumbnailOutline: Int,
     val neutralFill: Int,
-    val neutralText: Int,
     val accentFill: Int,
-    val accentText: Int,
-    val destructiveText: Int,
     val destructiveFill: Int,
-    val destructiveTextOnFill: Int,
     val confirmFill: Int,
     val ripple: Int,
     val destructiveRipple: Int,
     val editBadgeFill: Int,
-    val editBadgeGlyph: Int,
     val iceGlow: Int,
     val lavenderGlow: Int,
     val rimHighlight: Int,
@@ -924,17 +948,12 @@ private data class PreviewPalette(
                     thumbnailFill = 0xBF10182B.toInt(),
                     thumbnailOutline = 0x80B9D8FF.toInt(),
                     neutralFill = 0xAB303A63.toInt(),
-                    neutralText = 0xFFF6F8FF.toInt(),
                     accentFill = 0xC04558D1.toInt(),
-                    accentText = 0xFFFCF9FF.toInt(),
-                    destructiveText = 0xFFFFD3DF.toInt(),
                     destructiveFill = 0xAD7F294A.toInt(),
-                    destructiveTextOnFill = 0xFFFFF7FA.toInt(),
                     confirmFill = 0xE6B52652.toInt(),
                     ripple = 0x4DE8F1FF,
                     destructiveRipple = 0x66FFD7E3,
                     editBadgeFill = 0xE53F58CA.toInt(),
-                    editBadgeGlyph = 0xFFFFFFFF.toInt(),
                     iceGlow = 0x4D88D7FF,
                     lavenderGlow = 0x529B84FF,
                     rimHighlight = 0xE6FFFFFF.toInt(),
@@ -954,58 +973,17 @@ private data class PreviewPalette(
                     thumbnailFill = 0xD1F6F8FF.toInt(),
                     thumbnailOutline = 0x8A7380C4.toInt(),
                     neutralFill = 0xBAFFFFFF.toInt(),
-                    neutralText = 0xFF28243F.toInt(),
                     accentFill = 0xBF8A9BFF.toInt(),
-                    accentText = 0xFF24184F.toInt(),
-                    destructiveText = 0xFF7B1738.toInt(),
                     destructiveFill = 0xB8FFDCE6.toInt(),
-                    destructiveTextOnFill = 0xFFFFF8FA.toInt(),
                     confirmFill = 0xEBB52850.toInt(),
                     ripple = 0x46515FC8,
                     destructiveRipple = 0x52C32858,
                     editBadgeFill = 0xE54A5AC9.toInt(),
-                    editBadgeGlyph = 0xFFFFFFFF.toInt(),
                     iceGlow = 0x668AD8FF,
                     lavenderGlow = 0x6D9A82FF,
                     rimHighlight = 0xF2FFFFFF.toInt(),
                     rimShadow = 0x45323A73,
                 )
-            }
-        }
-    }
-}
-
-private enum class PreviewGlyph { EDIT }
-
-private class GlyphView(
-    context: Context,
-    private val glyph: PreviewGlyph,
-    tint: Int,
-) : View(context) {
-    private val density = resources.displayMetrics.density
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-        strokeJoin = Paint.Join.ROUND
-        color = tint
-    }
-
-    override fun onDraw(canvas: Canvas) {
-        super.onDraw(canvas)
-        val unit = minOf(width, height) / 24f
-        val centerX = width / 2f
-        val centerY = height / 2f
-        when (glyph) {
-            PreviewGlyph.EDIT -> {
-                paint.strokeWidth = maxOf(1.55f * density, unit)
-                fun x(value: Float) = centerX + (value - 12f) * unit
-                fun y(value: Float) = centerY + (value - 12f) * unit
-                canvas.drawLine(x(5f), y(19f), x(7f), y(13f), paint)
-                canvas.drawLine(x(7f), y(13f), x(15.5f), y(4.5f), paint)
-                canvas.drawLine(x(15.5f), y(4.5f), x(19.5f), y(8.5f), paint)
-                canvas.drawLine(x(19.5f), y(8.5f), x(11f), y(17f), paint)
-                canvas.drawLine(x(11f), y(17f), x(5f), y(19f), paint)
-                canvas.drawLine(x(13.5f), y(6.5f), x(17.5f), y(10.5f), paint)
             }
         }
     }
