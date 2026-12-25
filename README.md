@@ -46,7 +46,7 @@ Release APK 生成在 `app/build/outputs/apk/release/app-release.apk`。
 https://raw.githubusercontent.com/meirl-cn/frameshot-android/main/update.json
 ```
 
-发布新版本时，将 APK 上传到网盘或 GitHub Release，再修改 `update.json` 中的 `versionCode`、`versionName`、`downloadUrl` 和 `changelog`。已安装客户端会在进入前台、前台每 10 分钟及手动检查时读取该文件；发现更高的 `versionCode` 后显示更新弹窗，按钮打开 `downloadUrl`。
+发布新版本时，将 APK 上传到网盘或 GitHub Release，再修改 `update.json` 中的 `versionCode`、`versionName`、`downloadUrl` 和 `changelog`。已安装客户端每次进入或返回前台时立即自动检查，前台停留期间每 10 分钟复查，也可手动检查；发现更高的 `versionCode` 后显示更新弹窗，按钮打开 `downloadUrl`。
 
 `update.json` 与 `downloadUrl` 均要求 HTTPS。清单格式与边界见 [docs/update-manifest.example.json](docs/update-manifest.example.json)，完整规则见 [docs/产品策划与开发.md](docs/产品策划与开发.md)。
 

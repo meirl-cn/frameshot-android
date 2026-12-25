@@ -205,6 +205,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
         LaunchedEffect(model, lifecycleOwner) {
             lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
                 while (true) {
+                    // Check immediately on every entry to the foreground, then keep polling while visible.
                     model.checkForUpdates(manual = false)
                     delay(AutomaticUpdateCheckIntervalMs)
                 }

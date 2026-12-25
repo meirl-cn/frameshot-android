@@ -329,7 +329,7 @@ private fun UpdateCard(
     val subtitle = when {
         state.checking -> "正在检查新版本…"
         state.statusMessage != null -> state.statusMessage
-        else -> "当前版本 ${BuildConfig.VERSION_NAME} · 点按检查更新"
+        else -> "当前版本 ${BuildConfig.VERSION_NAME} · 进入应用自动检查"
     }
 
     Box(

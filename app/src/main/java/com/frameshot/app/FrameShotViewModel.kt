@@ -46,7 +46,6 @@ data class EditSession(
 data class ExportProgress(val completed: Int, val total: Int)
 
 private const val UpdatePreferencesName = "frameshot_updates"
-private const val LastUpdateCheckKey = "last_check_at"
 private const val DismissedUpdateKey = "dismissed_version_code"
 internal const val AutomaticUpdateCheckIntervalMs = 10 * 60 * 1000L
 
@@ -92,15 +91,10 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
             if (manual) update.value = UpdateUiState(statusMessage = "更新通道尚未配置")
             return
         }
-        val now = System.currentTimeMillis()
-        val lastCheck = updatePreferences.getLong(LastUpdateCheckKey, 0L)
-        if (!manual && now - lastCheck in 0 until AutomaticUpdateCheckIntervalMs) return
-
         updateJob = viewModelScope.launch {
             update.value = update.value.copy(checking = true, statusMessage = null)
             AppUpdateRepository.fetch(manifestUrl)
                 .onSuccess { release ->
-                    updatePreferences.edit().putLong(LastUpdateCheckKey, now).apply()
                     val dismissedVersion = updatePreferences.getInt(DismissedUpdateKey, 0)
                     val hasNewerVersion = release.versionCode > BuildConfig.VERSION_CODE
                     val shouldShow = hasNewerVersion &&
