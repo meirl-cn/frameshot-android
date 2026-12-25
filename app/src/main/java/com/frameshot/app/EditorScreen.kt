@@ -93,6 +93,7 @@ internal fun EditorScreen(
     onExport: () -> Unit,
     onClose: () -> Unit,
     onSaveDefaultPng: () -> Unit,
+    onSettings: () -> Unit,
     modifier: Modifier = Modifier,
     liveGlass: Boolean = true,
 ) {
@@ -123,7 +124,7 @@ internal fun EditorScreen(
                     .coerceAtMost(maxPanelHeight)
 
                 Column(Modifier.fillMaxSize()) {
-                    EditorTopBar(session, model, onExport, onClose)
+                    EditorTopBar(session, model, onExport, onClose, onSettings)
                     if (showsQuickSaveBar) {
                         QuickSaveBar(
                             entry = session.entry,
@@ -197,7 +198,8 @@ private fun EditorTopBar(
     session: EditSession,
     model: FrameShotViewModel,
     onExport: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     Row(
         Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 11.dp, vertical = 5.dp)
@@ -220,6 +222,7 @@ private fun EditorTopBar(
             modifier = Modifier.height(42.dp),
             contentPadding = PaddingValues(horizontal = 14.dp),
         ) { Text("导出", fontWeight = FontWeight.SemiBold) }
+        SettingsActionButton(onClick = onSettings, compact = true)
     }
 }
 

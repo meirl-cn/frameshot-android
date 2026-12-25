@@ -238,11 +238,11 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                 exportProgress == null && !sponsorOpen,
         ) {
             when {
+                settingsOpen -> settingsOpen = false
                 session != null -> {
                     exportOpen = false
                     model.closeEditor()
                 }
-                settingsOpen -> settingsOpen = false
                 else -> mainPage = MainPage.HOME
             }
         }
@@ -257,8 +257,8 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val editing = session
             val page = when {
-                editing != null -> AppPage.Editor(editing)
                 settingsOpen -> AppPage.Settings
+                editing != null -> AppPage.Editor(editing)
                 else -> AppPage.Main
             }
             AnimatedContent(
@@ -284,7 +284,8 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                         onPickFrame = { framePicker.launch(arrayOf("image/png")) },
                         onExport = { exportOpen = true },
                         onClose = model::closeEditor,
-                        onSaveDefaultPng = { model.startExport(ExportOptions(format = ExportFormat.PNG)) }
+                        onSaveDefaultPng = { model.startExport(ExportOptions(format = ExportFormat.PNG)) },
+                        onSettings = { settingsOpen = true }
                     )
                     AppPage.Settings -> SettingsScreen(
                         settings = settings, onChange = model::saveSettings,
@@ -309,6 +310,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                                 )
                                 MainPage.ABOUT -> AboutScreen(
                                     contentPadding = contentPadding,
+                                    onSettings = { settingsOpen = true },
                                     updateState = updateState,
                                     onCheckUpdate = { model.checkForUpdates(manual = true) },
                                     onOpenSponsor = { sponsorOpen = true },

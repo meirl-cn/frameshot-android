@@ -110,6 +110,7 @@ private val ProductFeatures = listOf(
 @Composable
 internal fun AboutScreen(
     contentPadding: PaddingValues,
+    onSettings: () -> Unit,
     updateState: UpdateUiState = UpdateUiState(),
     onCheckUpdate: () -> Unit = {},
     onOpenSponsor: () -> Unit = {},
@@ -128,7 +129,7 @@ internal fun AboutScreen(
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
             item {
-                AboutHeader()
+                AboutHeader(onSettings = onSettings)
             }
             item {
                 IdentityCard()
@@ -152,19 +153,25 @@ internal fun AboutScreen(
 }
 
 @Composable
-private fun AboutHeader() {
+private fun AboutHeader(onSettings: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
 
-    Text(
-        text = "关于",
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 6.dp),
-        style = MaterialTheme.typography.headlineLarge,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = (-0.3).sp,
-        color = colorScheme.onBackground,
-    )
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "关于",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.headlineLarge,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = (-0.3).sp,
+            color = colorScheme.onBackground,
+        )
+        SettingsActionButton(onClick = onSettings)
+    }
 }
 
 @Composable

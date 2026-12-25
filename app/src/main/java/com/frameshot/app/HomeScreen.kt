@@ -381,19 +381,7 @@ private fun HomeHeader(onSettings: () -> Unit) {
                 color = colorScheme.onSurfaceVariant,
             )
         }
-        GlassIconButton(
-            onClick = onSettings,
-            modifier = Modifier
-                .size(48.dp)
-                .semantics { contentDescription = "打开设置" },
-            tone = GlassTone.CLEAR,
-        ) {
-            FrameGlyph(
-                glyph = Glyph.Settings,
-                modifier = Modifier.size(22.dp),
-                tint = colorScheme.onSurface,
-            )
-        }
+        SettingsActionButton(onClick = onSettings)
     }
 }
 
