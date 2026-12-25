@@ -90,11 +90,11 @@ internal fun PermissionOnboardingDialog(
     var photoAccess by remember { mutableStateOf(readPhotoAccess(context)) }
     var notificationsReady by remember { mutableStateOf(notificationsAllowed(context)) }
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
-    var backgroundWhitelisted by remember { mutableStateOf(isBackgroundWhitelisted(context)) }
     var fileAccessReady by remember {
         mutableStateOf(AutoScreenshotMonitor.canDeleteOriginalScreenshots(context))
     }
     var requested by rememberSaveable { mutableStateOf(false) }
+    var showLockGuide by rememberSaveable { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
@@ -114,7 +114,6 @@ internal fun PermissionOnboardingDialog(
         photoAccess = readPhotoAccess(context)
         notificationsReady = notificationsAllowed(context)
         overlayAllowed = Settings.canDrawOverlays(context)
-        backgroundWhitelisted = isBackgroundWhitelisted(context)
         fileAccessReady = AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)
     }
 
@@ -253,34 +252,6 @@ internal fun PermissionOnboardingDialog(
             }
 
             PermissionRow(
-                glyph = Glyph.Shield,
-                title = "后台白名单（建议）",
-                description = if (backgroundWhitelisted) {
-                    "已加入系统电池白名单，可减少自动加壳被后台清理"
-                } else {
-                    "允许壳图在后台持续运行，保障截图自动加壳"
-                },
-                granted = backgroundWhitelisted,
-            ) {
-                if (backgroundWhitelisted) {
-                    PermissionStatus(text = "已加入", granted = true)
-                } else {
-                    GlassButton(
-                        onClick = { requestBackgroundWhitelist(context) },
-                        shape = RoundedCornerShape(14.dp),
-                        tone = GlassTone.CLEAR,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = "去添加",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-
-            PermissionRow(
                 glyph = Glyph.Layers,
                 title = "文件管理（可选）",
                 description = if (fileAccessReady) {
@@ -305,6 +276,26 @@ internal fun PermissionOnboardingDialog(
                             fontWeight = FontWeight.SemiBold,
                         )
                     }
+                }
+            }
+
+            PermissionRow(
+                glyph = Glyph.Shield,
+                title = "后台运行加锁（建议）",
+                description = "在多任务界面锁定壳图，清理后台时保留截图监听",
+                granted = false,
+            ) {
+                GlassButton(
+                    onClick = { showLockGuide = true },
+                    shape = RoundedCornerShape(14.dp),
+                    tone = GlassTone.CLEAR,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "查看方法",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
@@ -387,6 +378,9 @@ internal fun PermissionOnboardingDialog(
                 )
             }
         }
+    }
+    if (showLockGuide) {
+        BackgroundTaskLockGuideDialog(onDismiss = { showLockGuide = false })
     }
 }
 

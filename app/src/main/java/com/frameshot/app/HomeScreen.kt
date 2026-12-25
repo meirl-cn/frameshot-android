@@ -117,10 +117,7 @@ fun HomeScreen(
                 )
             }
             item {
-                AutoScreenshotControl(
-                    modifier = Modifier.fillMaxWidth(),
-                    showBackgroundWhitelistGuide = true,
-                )
+                AutoScreenshotControl(modifier = Modifier.fillMaxWidth())
             }
             item {
                 RecentHeader()

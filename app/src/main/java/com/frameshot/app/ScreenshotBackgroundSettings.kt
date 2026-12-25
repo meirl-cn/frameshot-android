@@ -1,6 +1,5 @@
 package com.frameshot.app
 
-import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -27,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,25 +52,6 @@ internal fun applyRecentTaskVisibility(context: Context) {
 internal fun openScreenshotOverlaySettings(context: Context) = openSystemSettings(context, Intent(
     Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.fromParts("package", context.packageName, null),
 ))
-
-internal fun isBackgroundWhitelisted(context: Context): Boolean =
-    context.getSystemService(PowerManager::class.java)
-        .isIgnoringBatteryOptimizations(context.packageName)
-
-@SuppressLint("BatteryLife")
-internal fun requestBackgroundWhitelist(context: Context) {
-    val request = Intent(
-        Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-        Uri.fromParts("package", context.packageName, null),
-    )
-    if (runCatching { context.startActivity(request) }.isFailure) {
-        openBatteryOptimizationSettings(context)
-    }
-}
-
-internal fun openBatteryOptimizationSettings(context: Context) {
-    openSystemSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-}
 
 internal fun openFileAccessSettings(context: Context) {
     if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.R) {
@@ -114,9 +95,11 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
     var ignoresBattery by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
     var startOnBoot by remember { mutableStateOf(AutoScreenshotMonitor.startsOnBoot(context)) }
     var hideFromRecents by remember { mutableStateOf(preferences.getBoolean(HideFromRecentsKey, false)) }
+    var showLockGuide by rememberSaveable { mutableStateOf(false) }
     val rowShape = RoundedCornerShape(18.dp)
     val overlayInteraction = remember { MutableInteractionSource() }
     val startOnBootInteraction = remember { MutableInteractionSource() }
+    val lockGuideInteraction = remember { MutableInteractionSource() }
     val batteryInteraction = remember { MutableInteractionSource() }
     val hideFromRecentsInteraction = remember { MutableInteractionSource() }
 
@@ -170,12 +153,23 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                 },
         ) { GlassSwitch(checked = startOnBoot, onCheckedChange = null) }
         BackgroundSettingRow(
-            title = "后台白名单",
-            description = if (ignoresBattery) {
-                "已加入系统电池白名单，可继续在后台运行"
-            } else {
-                "允许壳图忽略电池优化，避免自动加壳被系统暂停"
-            },
+            title = "后台运行加锁",
+            description = "在多任务界面锁定壳图，清理后台时保留截图监听",
+            modifier = Modifier
+                .liquidGlass(
+                    shape = rowShape,
+                    tone = GlassTone.CLEAR,
+                    interactionSource = lockGuideInteraction,
+                )
+                .clickable(
+                    interactionSource = lockGuideInteraction,
+                    indication = null,
+                    role = Role.Button,
+                ) { showLockGuide = true },
+        ) { SettingStatus("查看方法") }
+        BackgroundSettingRow(
+            title = "忽略电池优化",
+            description = "在系统电池设置中允许壳图持续在后台运行",
             modifier = Modifier
                 .liquidGlass(
                     shape = rowShape,
@@ -187,13 +181,9 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     indication = null,
                     role = Role.Button,
                 ) {
-                    if (ignoresBattery) {
-                        openBatteryOptimizationSettings(context)
-                    } else {
-                        requestBackgroundWhitelist(context)
-                    }
+                    openSystemSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 },
-        ) { SettingStatus(if (ignoresBattery) "已加入" else "去添加") }
+        ) { SettingStatus(if (ignoresBattery) "已允许" else "去设置") }
         BackgroundSettingRow(
             title = "在最近任务列表中隐藏",
             description = "隐藏任务卡片，仍可从桌面图标打开壳图",
@@ -214,6 +204,9 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     applyRecentTaskVisibility(context)
                 },
         ) { GlassSwitch(checked = hideFromRecents, onCheckedChange = null) }
+    }
+    if (showLockGuide) {
+        BackgroundTaskLockGuideDialog(onDismiss = { showLockGuide = false })
     }
 }
 
