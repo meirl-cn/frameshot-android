@@ -1,5 +1,6 @@
 package com.frameshot.app
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -788,9 +789,13 @@ internal fun ExportResultDialog(
     result: ExportResult,
     onDismiss: () -> Unit,
     onShare: () -> Unit,
+    onCleanupOriginal: ((Uri) -> Unit)? = null,
 ) {
     val saved = result.artworks.size
     val buttonShape = RoundedCornerShape(18.dp)
+    val pendingCleanup = result.pendingCleanupUri?.takeIf {
+        result.originalCleanup == SourceCleanupResult.RETAINED_NO_PERMISSION && onCleanupOriginal != null
+    }
 
     FrameShotGlassDialog(
         onDismissRequest = onDismiss,
@@ -819,6 +824,19 @@ internal fun ExportResultDialog(
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        if (pendingCleanup != null) {
+            GlassButton(
+                onClick = { dialog.dismiss { onCleanupOriginal?.invoke(pendingCleanup) } },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = buttonShape,
+                tone = GlassTone.PANEL,
+            ) {
+                DialogButtonLabel("授权清理系统原图")
+            }
+        }
 
         DialogButtonRow {
             GlassButton(
@@ -857,7 +875,7 @@ private fun GlassDialogTitle(title: String) {
 }
 
 @Composable
-private fun DialogButtonRow(content: @Composable RowScope.() -> Unit) {
+internal fun DialogButtonRow(content: @Composable RowScope.() -> Unit) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),

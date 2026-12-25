@@ -1,5 +1,6 @@
 package com.frameshot.app
 
+import android.net.Uri
 import android.os.Build
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
@@ -80,6 +81,13 @@ private const val ThumbnailCacheEntries = 16
 
 private val ThumbnailCache = object : LruCache<String, ImageBitmap>(ThumbnailCacheEntries) {}
 
+internal fun invalidateArtworkThumbnail(uri: Uri) {
+    val prefix = "$uri:"
+    ThumbnailCache.snapshot().keys
+        .filter { it.startsWith(prefix) }
+        .forEach { key -> ThumbnailCache.remove(key) }
+}
+
 @Composable
 fun HomeScreen(
     artworks: List<Artwork>,
@@ -91,6 +99,7 @@ fun HomeScreen(
     hero: @Composable (Modifier) -> Unit,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
+    onDeleteArtwork: (Artwork) -> Unit = {},
 ) {
     val artworkRows = remember(artworks) { artworks.chunked(2) }
 
@@ -138,6 +147,7 @@ fun HomeScreen(
                             ArtworkCard(
                                 artwork = artwork,
                                 onClick = { onArtwork(artwork) },
+                                onDelete = { onDeleteArtwork(artwork) },
                                 modifier = Modifier.weight(1f),
                             )
                         }
@@ -693,6 +703,7 @@ private fun EmptyRecent() {
 private fun ArtworkCard(
     artwork: Artwork,
     onClick: () -> Unit,
+    onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
@@ -718,13 +729,22 @@ private fun ArtworkCard(
                 onClick = onClick,
             ),
     ) {
-        ArtworkThumbnail(
-            artwork = artwork,
-            title = title,
-            modifier = Modifier
-                .fillMaxWidth()
-                .aspectRatio(1.12f),
-        )
+        Box(modifier = Modifier.fillMaxWidth()) {
+            ArtworkThumbnail(
+                artwork = artwork,
+                title = title,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(1.12f),
+            )
+            ArtworkDeleteButton(
+                title = title,
+                onClick = onDelete,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 6.dp, end = 6.dp),
+            )
+        }
         Column(
             modifier = Modifier.padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 12.dp),
         ) {
@@ -742,6 +762,45 @@ private fun ArtworkCard(
                 style = MaterialTheme.typography.labelSmall,
                 color = colorScheme.onSurfaceVariant,
                 maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArtworkDeleteButton(
+    title: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val interaction = remember { MutableInteractionSource() }
+
+    Box(
+        modifier = modifier
+            .size(44.dp)
+            .semantics { contentDescription = "删除作品：$title" }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(32.dp)
+                .liquidGlass(
+                    shape = CircleShape,
+                    tone = GlassTone.CLEAR,
+                    interactionSource = interaction,
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            FrameGlyph(
+                glyph = Glyph.Delete,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.error.copy(alpha = 0.88f),
             )
         }
     }
@@ -904,6 +963,7 @@ internal enum class Glyph {
     Layers,
     Sparkle,
     Image,
+    Delete,
     Sun,
     Moon,
     System,
@@ -1080,6 +1140,26 @@ internal fun FrameGlyph(
                     line(18.5f, 17f, unit)
                 }
                 strokePath(landscape, width = 1.6f * unit)
+            }
+
+            Glyph.Delete -> {
+                line(5f, 7f, 19f, 7f)
+                val handle = Path().apply {
+                    move(9f, 7f, unit)
+                    line(9.5f, 4.6f, unit)
+                    line(14.5f, 4.6f, unit)
+                    line(15f, 7f, unit)
+                }
+                val bin = Path().apply {
+                    move(6.5f, 7f, unit)
+                    line(7.4f, 19.4f, unit)
+                    line(16.6f, 19.4f, unit)
+                    line(17.5f, 7f, unit)
+                }
+                strokePath(handle)
+                strokePath(bin)
+                line(10.2f, 10.4f, 10.8f, 16.4f)
+                line(13.8f, 10.4f, 13.2f, 16.4f)
             }
 
             Glyph.Sun -> {

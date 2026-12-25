@@ -92,6 +92,9 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         applyRecentTaskVisibility(this)
         AutoScreenshotMonitor.refresh(this)
+        model.reconcileArtworks()
+        // Resume also wakes queued preview-first drafts after unlock or when returning to the app.
+        AutoScreenshotService.requestRescan()
     }
 
     override fun onStop() {
@@ -112,6 +115,10 @@ class MainActivity : ComponentActivity() {
                 if (model.exportProgress.value == null) {
                     tilePhotoPicker.launch(tilePickerRequest)
                 }
+            }
+            ACTION_OPEN_PENDING_SCREENSHOT -> {
+                consumeEntryIntent(entry)
+                deliverPendingPreviewToActivity(this)
             }
         }
     }
@@ -253,6 +260,20 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                 scope.launch { snackbar.showSnackbar("系统分享暂不可用") }
             }
         }
+        val deleteArtwork: (Artwork) -> Unit = { item ->
+            scope.launch {
+                val fileResult = runCatching { model.files.deleteArtwork(item) }
+                if (fileResult.getOrDefault(false)) {
+                    val storeResult = runCatching { model.store.removeArtwork(item.uri) }
+                    invalidateArtworkThumbnail(item.uri)
+                    snackbar.showSnackbar(
+                        if (storeResult.isSuccess) "作品已删除" else "已从相册删除，记录将自动同步",
+                    )
+                } else {
+                    snackbar.showSnackbar("删除失败，请检查相册权限后重试")
+                }
+            }
+        }
 
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             val editing = session
@@ -305,6 +326,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                                     onDemo = { model.openPhotos(listOf(demo), PhotoEntry.DEMO) },
                                     onSettings = { settingsOpen = true },
                                     onArtwork = { artwork = it },
+                                    onDeleteArtwork = deleteArtwork,
                                     hero = { modifier -> DemoHero(demo, model.files, modifier) },
                                     contentPadding = contentPadding
                                 )
@@ -354,14 +376,33 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
             )
         }
         if (progressSnapshot == null) exportResult?.let { result ->
-            ExportResultDialog(result, model::dismissResult) {
-                shareArtworks(result.artworks)
-            }
+            ExportResultDialog(
+                result = result,
+                onDismiss = model::dismissResult,
+                onShare = { shareArtworks(result.artworks) },
+                onCleanupOriginal = { uri ->
+                    val confirmation = ScreenshotCleanup.deleteConfirmationIntent(context, uri)
+                    if (confirmation != null) {
+                        runCatching { confirmation.send() }.onFailure {
+                            scope.launch { snackbar.showSnackbar("无法打开系统删除确认") }
+                        }
+                    } else {
+                        scope.launch { snackbar.showSnackbar("当前系统不支持授权清理，请手动删除原图") }
+                    }
+                },
+            )
         }
         artwork?.let { item ->
-            ArtworkDialog(item, model.files, { artwork = null }) {
-                shareArtworks(listOf(item))
-            }
+            ArtworkDialog(
+                artwork = item,
+                files = model.files,
+                onClose = { artwork = null },
+                onShare = { shareArtworks(listOf(item)) },
+                onDelete = {
+                    artwork = null
+                    deleteArtwork(item)
+                },
+            )
         }
         if (!onboardingVisible) {
             updateState.available?.let { release ->
@@ -417,9 +458,16 @@ private fun DemoHero(uri: Uri, files: ImageFiles, modifier: Modifier) {
 }
 
 @Composable
-private fun ArtworkDialog(artwork: Artwork, files: ImageFiles, onClose: () -> Unit, onShare: () -> Unit) {
+private fun ArtworkDialog(
+    artwork: Artwork,
+    files: ImageFiles,
+    onClose: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+) {
     var loaded by remember(artwork.uri) { mutableStateOf(false) }
     var image by remember(artwork.uri) { mutableStateOf<DecodedImage?>(null) }
+    var confirmingDelete by remember(artwork.uri) { mutableStateOf(false) }
     LaunchedEffect(artwork.uri) {
         image = files.decodeForDisplay(artwork.uri, longEdge = 1040)
         loaded = true
@@ -430,30 +478,66 @@ private fun ArtworkDialog(artwork: Artwork, files: ImageFiles, onClose: () -> Un
             "${artwork.width} × ${artwork.height} px",
             style = MaterialTheme.typography.titleLarge,
         )
-        val preview = image
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 88.dp, max = 430.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            when {
-                preview != null -> Image(
-                    preview.bitmap.asImageBitmap(), contentDescription = artwork.title,
-                    modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit,
-                )
-                loaded -> Text("图片暂不可用")
-                else -> CircularProgressIndicator()
+        if (confirmingDelete) {
+            Text(
+                "确认从设备相册删除这张作品？此操作不可恢复。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            DialogButtonRow {
+                GlassButton(
+                    onClick = { confirmingDelete = false },
+                    modifier = Modifier.weight(1f),
+                    tone = GlassTone.CLEAR,
+                ) {
+                    Text("取消")
+                }
+                GlassButton(
+                    onClick = { dialog.dismiss { onDelete() } },
+                    modifier = Modifier.weight(1f),
+                    tone = GlassTone.ACCENT,
+                ) {
+                    Text("确认删除", color = MaterialTheme.colorScheme.error)
+                }
             }
-        }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            GlassButton(onClick = { dialog.dismiss() }, modifier = Modifier.weight(1f), tone = GlassTone.CLEAR) {
-                Text("关闭")
-            }
-            GlassButton(
-                onClick = { dialog.dismiss { onShare() } },
-                modifier = Modifier.weight(1f),
-                enabled = image != null,
+        } else {
+            val preview = image
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = 88.dp, max = 430.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text("分享")
+                when {
+                    preview != null -> Image(
+                        preview.bitmap.asImageBitmap(), contentDescription = artwork.title,
+                        modifier = Modifier.fillMaxWidth(), contentScale = ContentScale.Fit,
+                    )
+                    loaded -> Text("图片暂不可用")
+                    else -> CircularProgressIndicator()
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GlassButton(
+                    onClick = { dialog.dismiss() },
+                    modifier = Modifier.weight(1f),
+                    tone = GlassTone.CLEAR,
+                ) {
+                    Text("关闭")
+                }
+                GlassButton(
+                    onClick = { confirmingDelete = true },
+                    modifier = Modifier.weight(1f),
+                    tone = GlassTone.CLEAR,
+                    enabled = image != null,
+                ) {
+                    Text("删除", color = MaterialTheme.colorScheme.error)
+                }
+                GlassButton(
+                    onClick = { dialog.dismiss { onShare() } },
+                    modifier = Modifier.weight(1f),
+                    enabled = image != null,
+                ) {
+                    Text("分享")
+                }
             }
         }
     }

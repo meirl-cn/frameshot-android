@@ -27,6 +27,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.File
 import java.text.SimpleDateFormat
@@ -70,6 +71,7 @@ data class ExportResult(
     val artworks: List<Artwork>,
     val failed: Int,
     val originalCleanup: SourceCleanupResult = SourceCleanupResult.NOT_ATTEMPTED,
+    val pendingCleanupUri: Uri? = null,
 )
 
 enum class SourceCleanupResult {
@@ -127,30 +129,52 @@ class ImageFiles(private val context: Context) {
             exportOne(uri, state, ExportOptions(), title)
         }
 
-    internal suspend fun deleteArtwork(artwork: Artwork) = withContext(Dispatchers.IO) {
-        resolver.delete(artwork.uri, null, null)
+    /**
+     * Removes an exported artwork from MediaStore. Returns false when the provider rejects the
+     * delete or the item is still present afterwards, so callers do not report a false success.
+     */
+    internal suspend fun deleteArtwork(artwork: Artwork): Boolean = withContext(Dispatchers.IO) {
+        try {
+            if (resolver.delete(artwork.uri, null, null) > 0) {
+                true
+            } else {
+                artworkExistsBlocking(artwork.uri) == false
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (failure: Exception) {
+            Log.w(TAG, "Could not delete artwork ${artwork.uri}", failure)
+            false
+        }
+    }
+
+    /**
+     * Returns true when the artwork is readable, false when the provider confirms it is gone,
+     * and null when permission or a transient provider failure leaves the answer unknown.
+     */
+    internal suspend fun artworkExists(uri: Uri): Boolean? = withContext(Dispatchers.IO) {
+        currentCoroutineContext().ensureActive()
+        artworkExistsBlocking(uri)
     }
 
     internal suspend fun deleteOriginalScreenshot(uri: Uri): SourceCleanupResult =
+        deleteOriginalScreenshotDirect(uri)
+
+    /**
+     * Attempts an immediate delete without requiring all-files access first. Some providers
+     * permit direct deletion; when they do not, callers can fall back to system confirmation.
+     */
+    internal suspend fun deleteOriginalScreenshotDirect(uri: Uri): SourceCleanupResult =
         withContext(Dispatchers.IO) {
-            if (!AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)) {
-                return@withContext SourceCleanupResult.RETAINED_NO_PERMISSION
-            }
             try {
                 if (resolver.delete(uri, null, null) > 0) {
                     SourceCleanupResult.DELETED
                 } else {
                     // Nothing was deleted: the screenshot is already gone or still present.
-                    val stillExists = runCatching {
-                        resolver.query(
-                            uri,
-                            arrayOf(MediaStore.Images.Media._ID),
-                            null,
-                            null,
-                            null,
-                        )?.use { it.moveToFirst() }
-                    }.getOrNull()
-                    if (stillExists == true) SourceCleanupResult.RETAINED_FAILED else SourceCleanupResult.DELETED
+                    when (artworkExistsBlocking(uri)) {
+                        false -> SourceCleanupResult.DELETED
+                        true, null -> retainedAfterFailedDelete()
+                    }
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -161,6 +185,31 @@ class ImageFiles(private val context: Context) {
                 SourceCleanupResult.RETAINED_FAILED
             }
         }
+
+    private fun retainedAfterFailedDelete(): SourceCleanupResult =
+        if (AutoScreenshotMonitor.canDeleteOriginalScreenshots(context)) {
+            SourceCleanupResult.RETAINED_FAILED
+        } else {
+            SourceCleanupResult.RETAINED_NO_PERMISSION
+        }
+
+    private fun artworkExistsBlocking(uri: Uri): Boolean? = try {
+        if (uri.scheme == ContentResolver.SCHEME_FILE) {
+            uri.path?.takeIf { it.isNotBlank() }?.let { File(it) }?.exists() ?: false
+        } else {
+            resolver.openAssetFileDescriptor(uri, "r")?.use { true }
+        }
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: FileNotFoundException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    } catch (_: SecurityException) {
+        null
+    } catch (_: Exception) {
+        null
+    }
 
     internal suspend fun renderAutomaticPreview(
         uri: Uri,

@@ -80,11 +80,15 @@ internal object ScreenshotPreviewNavigation {
 
     fun consume(request: ScreenshotPreviewRequest): Boolean = pending.compareAndSet(request, null)
 
+    fun offer(screenshot: AutomaticScreenshot, edit: Boolean) {
+        pending.value = ScreenshotPreviewRequest(screenshot, edit)
+    }
+
     fun open(context: Context, screenshot: AutomaticScreenshot, edit: Boolean) {
         context.startActivity(Intent(context, MainActivity::class.java).addFlags(
             Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP,
         ))
-        pending.value = ScreenshotPreviewRequest(screenshot, edit)
+        offer(screenshot, edit)
     }
 }
 
@@ -98,6 +102,8 @@ internal class ScreenshotPreviewOverlay(
     private val onSave: suspend (AutomaticScreenshot) -> AutomaticSaveResult,
     private val onDeleteOutput: suspend (AutomaticScreenshot) -> Unit,
     private val onDiscardDraft: suspend (AutomaticScreenshot) -> Unit = {},
+    private val onDeferDraft: suspend (AutomaticScreenshot) -> Unit = {},
+    private val onHandoffDraft: (AutomaticScreenshot) -> Unit = {},
     private val onDismissed: (rescan: Boolean) -> Unit = {},
 ) {
     private val windows = context.getSystemService(WindowManager::class.java)
@@ -107,10 +113,11 @@ internal class ScreenshotPreviewOverlay(
         val root = card ?: return@Runnable
         val draft = activeDraft
         if (draftPending && draft != null) {
-            // An unanswered preview-first draft quietly folds away; the original stays put.
+            // An unanswered preview-first draft folds away but stays in the pending queue so
+            // the user can resume it from the notification or after unlocking the device.
             draftPending = false
             scope.launch(Dispatchers.Main.immediate) {
-                runCatching { onDiscardDraft(draft) }
+                runCatching { onDeferDraft(draft) }
                 if (card === root) dismiss()
             }
         } else {
@@ -227,11 +234,12 @@ internal class ScreenshotPreviewOverlay(
             addPressMotion(0.86f, pressedRotation = -90f)
             setOnClickListener {
                 if (previewFirst && draftPending) {
-                    // Closing an unresolved draft is the same as discarding the preview.
+                    // Closing only hides the floating preview. The draft remains pending until
+                    // the user explicitly discards it or confirms save in the editor.
                     draftPending = false
                     handler.removeCallbacks(timeout)
                     scope.launch(Dispatchers.Main.immediate) {
-                        runCatching { onDiscardDraft(screenshot) }
+                        runCatching { onDeferDraft(screenshot) }
                         if (card === root) dismiss()
                     }
                 } else {
@@ -317,6 +325,10 @@ internal class ScreenshotPreviewOverlay(
             if (card !== root || closing) return
             try {
                 ScreenshotPreviewNavigation.open(context, screenshot, edit)
+                if (previewFirst && draftPending) {
+                    // The editor now owns this draft; remove it from the floating-preview queue.
+                    onHandoffDraft(screenshot)
+                }
                 draftPending = false
                 // Do not immediately surface older drafts on top of the editor.
                 dismiss(rescan = false)

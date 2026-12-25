@@ -89,11 +89,20 @@ class ProjectStore(context: Context) {
     }
 
     suspend fun removeArtwork(uri: Uri) {
+        pruneArtworks(setOf(uri))
+    }
+
+    internal suspend fun pruneArtworks(missingUris: Set<Uri>): Int {
+        if (missingUris.isEmpty()) return 0
+        val targets = missingUris.toHashSet()
+        var removed = 0
         dataStore.edit { preferences ->
             val existing = decodeArtworks(preferences[StoreKeys.Artworks])
-            val leftover = existing.filterNot { it.uri == uri }
-            if (leftover.size != existing.size) preferences[StoreKeys.Artworks] = encodeArtworks(leftover)
+            val kept = existing.filterNot { it.uri in targets }
+            removed = existing.size - kept.size
+            if (removed > 0) preferences[StoreKeys.Artworks] = encodeArtworks(kept)
         }
+        return removed
     }
 
     suspend fun savePreset(preset: SavedPreset) {

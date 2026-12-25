@@ -1,6 +1,5 @@
 package com.frameshot.app
 
-import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -43,7 +42,30 @@ enum class MatchBasis(val label: String?) {
     GENERIC(null),
 }
 
-data class ScreenshotMatch(val template: DeviceTemplate, val basis: MatchBasis)
+data class ScreenshotMatch(
+    val template: DeviceTemplate,
+    val basis: MatchBasis,
+    val detail: String = basis.label.orEmpty(),
+)
+
+private const val LONG_SCREENSHOT_ASPECT = 2.85f
+private val TABLET_ASPECT_RANGE = 1.24f..1.64f
+
+// Evidence weights. Explicit metadata remains the strongest signal, while an exact local model
+// plus a matching display can corroborate without overriding EXIF data from another device.
+private const val WEIGHT_METADATA_EXACT = 300
+private const val WEIGHT_METADATA_BRAND = 130
+private const val WEIGHT_FILENAME_EXACT = 110
+private const val WEIGHT_FILENAME_BRAND = 30
+private const val WEIGHT_LOCAL_EXACT = 135
+private const val WEIGHT_LOCAL_BRAND = 55
+private const val WEIGHT_LOCAL_DISPLAY_EXACT = 115
+private const val WEIGHT_LOCAL_DISPLAY_NEAR = 55
+private const val WEIGHT_LOCAL_ASPECT = 25
+private const val WEIGHT_RESOLUTION_CONCRETE = 90
+private const val WEIGHT_RESOLUTION_STYLE = 58
+private const val WEIGHT_RESOLUTION_GENERIC = 38
+private const val WEIGHT_SIZE_CONFIRMATION = 25
 
 internal fun recognizeScreenshot(
     width: Int,
@@ -51,109 +73,209 @@ internal fun recognizeScreenshot(
     local: LocalDevice,
     metadata: CaptureMetadata = CaptureMetadata(),
 ): ScreenshotMatch {
-    if (metadata.fromCamera) return ScreenshotMatch(DeviceTemplate.IPHONE_15, MatchBasis.GENERIC)
-
+    if (metadata.fromCamera) {
+        return ScreenshotMatch(DeviceTemplate.IPHONE_15, MatchBasis.GENERIC, "相机照片，使用默认模板")
+    }
+    if (width <= 0 || height <= 0) {
+        return ScreenshotMatch(DeviceTemplate.IPHONE_15, MatchBasis.GENERIC, "图片尺寸无效")
+    }
     val image = ScreenSize.from(width, height)
-    if (height > width && image.aspect > 2.85f) {
-        return ScreenshotMatch(DeviceTemplate.LONG, MatchBasis.LONG_SCREENSHOT)
-    }
-    if (image.aspect in 1.24f..1.61f) {
-        return ScreenshotMatch(DeviceTemplate.TABLET, MatchBasis.TABLET)
-    }
-    val sourceFamily = matchFamily(metadata.make, null)?.family
-    matchModel(metadata.model, null)?.takeIf { sourceFamily == null || it.family == sourceFamily }?.let {
-        return ScreenshotMatch(it, MatchBasis.METADATA)
-    }
-    matchFamily(metadata.make, metadata.model)?.let { return ScreenshotMatch(it, MatchBasis.METADATA) }
-
-    val localModel = matchModel(local.model, local.device)
-    val localFrame = localModel ?: matchFamily(local.manufacturer, local.model)
-    val native = localModel?.nativeSize
-    if (image == native || image in local.displaySizes) {
-        return ScreenshotMatch(localFrame ?: DeviceTemplate.ANDROID, MatchBasis.LOCAL)
+    val orientation = when {
+        width > height -> "横屏"
+        height > width -> "竖屏"
+        else -> "方形"
     }
 
-    val bySize = sharedResolutions[image] ?: DeviceTemplate.entries
-        .filter { it.nativeSize == image }
-        .singleOrNull()
-    if (bySize != null) return ScreenshotMatch(bySize, MatchBasis.SIZE)
-
-    val localShape = metadata.namedScreenshot && local.displaySizes.any { size ->
-        abs(image.aspect - size.aspect) / size.aspect < 0.02f
+    // Stitched captures can also be tall tablets, so long screenshots win before tablet checks.
+    if (height > width && image.aspect > LONG_SCREENSHOT_ASPECT) {
+        return ScreenshotMatch(
+            DeviceTemplate.LONG,
+            MatchBasis.LONG_SCREENSHOT,
+            "长截图 · ${width}×${height}",
+        )
     }
-    if (localFrame != null && localShape) return ScreenshotMatch(localFrame, MatchBasis.LOCAL)
 
-    return ScreenshotMatch(DeviceTemplate.IPHONE_15, MatchBasis.GENERIC)
+    val metadataIdentity = DeviceCatalog.identify(metadata.make, metadata.model)
+    val filenameIdentity = DeviceCatalog.identifyFileName(metadata.displayName)
+    val localIdentity = DeviceCatalog.identify(local.manufacturer, local.model, local.device)
+
+    val tabletByAspect = image.aspect in TABLET_ASPECT_RANGE
+    val tabletByMetadata = metadataIdentity.tablet
+    val hasPhoneMetadataModel = metadataIdentity.exactTemplate != null
+    val tabletByFilename = !hasPhoneMetadataModel && filenameIdentity.tablet
+    val tabletByLocal = !hasPhoneMetadataModel && localIdentity.tablet
+    if (tabletByAspect || tabletByMetadata || tabletByFilename || tabletByLocal) {
+        val reasons = buildList<String> {
+            if (tabletByMetadata) add("平板设备信息")
+            if (tabletByFilename) add("文件名平板线索")
+            if (tabletByLocal) add("本机为平板")
+            if (tabletByAspect) add("平板比例")
+        }
+        return ScreenshotMatch(
+            DeviceTemplate.TABLET,
+            MatchBasis.TABLET,
+            "${reasons.joinToString(" + ")} · $orientation ${width}×${height}",
+        )
+    }
+
+    val profile = DeviceCatalog.resolution(image)
+    val preferredBrand = metadataIdentity.brand
+        ?: filenameIdentity.brand?.takeIf { filenameIdentity.exactTemplate != null }
+        ?: localIdentity.brand
+        ?: filenameIdentity.brand
+    val resolutionTemplate = profile?.templateFor(preferredBrand)
+    val evidence = EvidenceAccumulator()
+
+    metadataIdentity.exactTemplate?.let { template ->
+        evidence.add(template, MatchBasis.METADATA, WEIGHT_METADATA_EXACT, "设备信息：${template.label}")
+    } ?: metadataIdentity.brand?.let { brand ->
+        evidence.add(
+            template = profile?.templateFor(brand) ?: brand.genericTemplate,
+            basis = MatchBasis.METADATA,
+            weight = WEIGHT_METADATA_BRAND,
+            reason = "设备品牌：${brand.displayName}",
+        )
+    }
+
+    filenameIdentity.exactTemplate?.let { template ->
+        evidence.add(template, MatchBasis.METADATA, WEIGHT_FILENAME_EXACT, "文件名型号：${template.label}")
+    } ?: filenameIdentity.brand?.let { brand ->
+        evidence.add(
+            template = profile?.templateFor(brand) ?: brand.genericTemplate,
+            basis = MatchBasis.METADATA,
+            weight = WEIGHT_FILENAME_BRAND,
+            reason = "文件名线索：${brand.displayName}",
+        )
+    }
+
+    val localTemplate = localIdentity.exactTemplate
+        ?: localIdentity.brand?.let { profile?.templateFor(it) ?: it.genericTemplate }
+    localIdentity.exactTemplate?.let { template ->
+        evidence.add(template, MatchBasis.LOCAL, WEIGHT_LOCAL_EXACT, "本机型号：${template.label}")
+    } ?: localIdentity.brand?.let { brand ->
+        evidence.add(
+            template = profile?.templateFor(brand) ?: brand.genericTemplate,
+            basis = MatchBasis.LOCAL,
+            weight = WEIGHT_LOCAL_BRAND,
+            reason = "本机品牌：${brand.displayName}",
+        )
+    }
+
+    val validDisplaySizes = local.displaySizes.filter { it.shortEdge > 0 && it.longEdge > 0 }
+    val nativeDisplayMatch = localIdentity.exactTemplate?.nativeSize == image
+    val exactDisplayMatch = nativeDisplayMatch || image in validDisplaySizes
+    val nearDisplayMatch = validDisplaySizes.any { size ->
+        abs(image.shortEdge - size.shortEdge) <= 24 && abs(image.longEdge - size.longEdge) <= 36
+    }
+    val aspectDisplayMatch = image.aspect > 0f && validDisplaySizes.any { size ->
+        size.aspect > 0f && abs(image.aspect - size.aspect) / size.aspect < 0.02f
+    }
+    when {
+        exactDisplayMatch -> {
+            evidence.add(
+                template = localTemplate ?: DeviceTemplate.ANDROID,
+                basis = MatchBasis.LOCAL,
+                weight = WEIGHT_LOCAL_DISPLAY_EXACT,
+                reason = "本机屏幕尺寸",
+            )
+        }
+        nearDisplayMatch -> {
+            evidence.add(
+                template = localTemplate ?: DeviceTemplate.ANDROID,
+                basis = MatchBasis.LOCAL,
+                weight = WEIGHT_LOCAL_DISPLAY_NEAR,
+                reason = "接近本机屏幕尺寸",
+            )
+        }
+        aspectDisplayMatch && metadata.namedScreenshot && localTemplate != null -> {
+            evidence.add(
+                template = localTemplate,
+                basis = MatchBasis.LOCAL,
+                weight = WEIGHT_LOCAL_ASPECT,
+                reason = "本机屏幕比例",
+            )
+        }
+    }
+
+    if (resolutionTemplate != null) {
+        val weight = when {
+            resolutionTemplate.nativeSize != null -> WEIGHT_RESOLUTION_CONCRETE
+            resolutionTemplate == DeviceTemplate.ANDROID -> WEIGHT_RESOLUTION_GENERIC
+            else -> WEIGHT_RESOLUTION_STYLE
+        }
+        val brandSuffix = preferredBrand?.let { " · ${it.displayName}" }.orEmpty()
+        evidence.add(
+            template = resolutionTemplate,
+            basis = MatchBasis.SIZE,
+            weight = weight,
+            reason = "分辨率 ${image.shortEdge}×${image.longEdge}$brandSuffix",
+        )
+    }
+
+    evidence.templates().forEach { template ->
+        if (template.nativeSize == image) {
+            evidence.add(template, MatchBasis.SIZE, WEIGHT_SIZE_CONFIRMATION, "尺寸吻合")
+        }
+    }
+
+    evidence.best()?.let { match ->
+        return ScreenshotMatch(match.template, match.basis, match.detail)
+    }
+    return ScreenshotMatch(
+        DeviceTemplate.IPHONE_15,
+        MatchBasis.GENERIC,
+        "未识别到可靠设备线索",
+    )
 }
 
-private fun normalizedModel(name: String?) = name.orEmpty().lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
+private class EvidenceAccumulator {
+    private data class Entry(
+        var score: Int = 0,
+        var strongestWeight: Int = 0,
+        var basis: MatchBasis = MatchBasis.GENERIC,
+        val reasons: LinkedHashMap<String, Int> = linkedMapOf(),
+    )
 
-private fun matchModel(model: String?, device: String?): DeviceTemplate? {
-    val name = normalizedModel(model)
-    val code = normalizedModel(device)
-    return modelAliases[name] ?: modelAliases[code] ?: when {
-        name.startsWith("sms928") -> DeviceTemplate.GALAXY_S24_ULTRA
-        else -> null
+    private val entries = linkedMapOf<DeviceTemplate, Entry>()
+
+    fun add(template: DeviceTemplate, basis: MatchBasis, weight: Int, reason: String) {
+        val entry = entries.getOrPut(template) { Entry() }
+        entry.score += weight
+        if (weight > entry.strongestWeight ||
+            (weight == entry.strongestWeight && basisPriority(basis) > basisPriority(entry.basis))
+        ) {
+            entry.strongestWeight = weight
+            entry.basis = basis
+        }
+        entry.reasons[reason] = maxOf(entry.reasons[reason] ?: 0, weight)
     }
+
+    fun templates(): List<DeviceTemplate> = entries.keys.toList()
+
+    fun best(): Match? {
+        val winner = entries.entries.maxWithOrNull(
+            compareBy<MutableMap.MutableEntry<DeviceTemplate, Entry>> { it.value.score }
+                .thenBy { basisPriority(it.value.basis) }
+                .thenBy { if (it.key.nativeSize != null) 0 else 1 },
+        ) ?: return null
+        val detail = winner.value.reasons.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .distinct()
+            .take(3)
+            .joinToString(" + ")
+            .ifEmpty { winner.value.basis.label.orEmpty() }
+        return Match(winner.key, winner.value.basis, detail)
+    }
+
+    data class Match(val template: DeviceTemplate, val basis: MatchBasis, val detail: String)
 }
 
-private fun matchFamily(make: String?, model: String?): DeviceTemplate? {
-    val brand = normalizedModel(make)
-    val name = normalizedModel(model)
-    return when {
-        brand == "apple" || name.startsWith("iphone") -> DeviceTemplate.ISLAND
-        brand in setOf("xiaomi", "redmi", "poco") || name.startsWith("redmi") -> DeviceTemplate.XIAOMI_STYLE
-        brand in setOf("oppo", "oneplus") || name.startsWith("oneplus") -> DeviceTemplate.OPPO_STYLE
-        brand in setOf("vivo", "iqoo") || name.startsWith("iqoo") -> DeviceTemplate.VIVO_STYLE
-        brand in setOf("huawei", "honor") || name.startsWith("honor") -> DeviceTemplate.HUAWEI_STYLE
-        brand == "samsung" || name.startsWith("galaxy") -> DeviceTemplate.GALAXY
-        name.startsWith("pixel") -> DeviceTemplate.PIXEL
-        else -> null
-    }
+private fun basisPriority(basis: MatchBasis): Int = when (basis) {
+    MatchBasis.METADATA -> 5
+    MatchBasis.LOCAL -> 4
+    MatchBasis.SIZE -> 3
+    MatchBasis.TABLET -> 2
+    MatchBasis.LONG_SCREENSHOT -> 1
+    MatchBasis.GENERIC -> 0
 }
-
-private val modelAliases = mapOf(
-    "iphone15" to DeviceTemplate.IPHONE_15,
-    "iphone15promax" to DeviceTemplate.IPHONE_15_PRO_MAX,
-    "xiaomi14" to DeviceTemplate.XIAOMI_14,
-    "小米14" to DeviceTemplate.XIAOMI_14,
-    "23127pn0cc" to DeviceTemplate.XIAOMI_14,
-    "23127pn0cg" to DeviceTemplate.XIAOMI_14,
-    "redminote13pro5g" to DeviceTemplate.REDMI_NOTE_13_PRO,
-    "2312dra50g" to DeviceTemplate.REDMI_NOTE_13_PRO,
-    "2312dra50i" to DeviceTemplate.REDMI_NOTE_13_PRO,
-    "oppofindx7ultra" to DeviceTemplate.OPPO_FIND_X7_ULTRA,
-    "findx7ultra" to DeviceTemplate.OPPO_FIND_X7_ULTRA,
-    "phy110" to DeviceTemplate.OPPO_FIND_X7_ULTRA,
-    "oneplus12" to DeviceTemplate.ONEPLUS_12,
-    "一加12" to DeviceTemplate.ONEPLUS_12,
-    "cph2581" to DeviceTemplate.ONEPLUS_12,
-    "iqooneo5" to DeviceTemplate.IQOO_NEO5,
-    "v2055a" to DeviceTemplate.IQOO_NEO5,
-    "pd2055" to DeviceTemplate.IQOO_NEO5,
-    "iqooneo5活力版" to DeviceTemplate.IQOO_NEO5_LITE,
-    "iqooneo5lite" to DeviceTemplate.IQOO_NEO5_LITE,
-    "vivox100" to DeviceTemplate.VIVO_X100,
-    "v2309a" to DeviceTemplate.VIVO_X100,
-    "pura70" to DeviceTemplate.HUAWEI_PURA_70,
-    "huaweipura70" to DeviceTemplate.HUAWEI_PURA_70,
-    "华为pura70" to DeviceTemplate.HUAWEI_PURA_70,
-    "adyal00" to DeviceTemplate.HUAWEI_PURA_70,
-    "honormagic6pro" to DeviceTemplate.HONOR_MAGIC6_PRO,
-    "荣耀magic6pro" to DeviceTemplate.HONOR_MAGIC6_PRO,
-    "bvlan16" to DeviceTemplate.HONOR_MAGIC6_PRO,
-    "galaxys24ultra" to DeviceTemplate.GALAXY_S24_ULTRA,
-    "pixel9" to DeviceTemplate.PIXEL_9,
-    "tokay" to DeviceTemplate.PIXEL_9,
-)
-
-private val sharedResolutions = mapOf(
-    ScreenSize(1080, 2400) to DeviceTemplate.ANDROID,
-    ScreenSize(1080, 2408) to DeviceTemplate.ANDROID,
-    ScreenSize(1080, 2424) to DeviceTemplate.PIXEL,
-    ScreenSize(1179, 2556) to DeviceTemplate.ISLAND,
-    ScreenSize(1290, 2796) to DeviceTemplate.ISLAND,
-    ScreenSize(1220, 2712) to DeviceTemplate.XIAOMI_STYLE,
-    ScreenSize(1440, 3120) to DeviceTemplate.GALAXY,
-    ScreenSize(1440, 3168) to DeviceTemplate.OPPO_STYLE,
-)

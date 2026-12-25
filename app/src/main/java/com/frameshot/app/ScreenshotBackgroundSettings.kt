@@ -12,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,6 +36,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 
 private const val HideFromRecentsKey = "hideFromRecents"
@@ -89,6 +91,7 @@ internal fun openBackgroundAppDetails(context: Context) {
 @Composable
 internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val preferences = remember(context) { AutoScreenshotMonitor.preferences(context) }
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -96,16 +99,26 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
     var startOnBoot by remember { mutableStateOf(AutoScreenshotMonitor.startsOnBoot(context)) }
     var hideFromRecents by remember { mutableStateOf(preferences.getBoolean(HideFromRecentsKey, false)) }
     var showLockGuide by rememberSaveable { mutableStateOf(false) }
+    var showVendorGuide by rememberSaveable { mutableStateOf(false) }
+    var diagnosticNotice by remember { mutableStateOf<String?>(null) }
+    val healthRevision by ScreenshotHealth.revision.collectAsStateWithLifecycle()
+    val diagnosticsRevision by ScreenshotDiagnostics.revision.collectAsStateWithLifecycle()
+    val health = remember(appContext, healthRevision) { ScreenshotHealth.snapshot(appContext) }
+    val diagnostics = remember(appContext, diagnosticsRevision) {
+        ScreenshotDiagnostics.snapshot(appContext)
+    }
     val rowShape = RoundedCornerShape(18.dp)
     val overlayInteraction = remember { MutableInteractionSource() }
     val startOnBootInteraction = remember { MutableInteractionSource() }
     val lockGuideInteraction = remember { MutableInteractionSource() }
+    val vendorGuideInteraction = remember { MutableInteractionSource() }
     val batteryInteraction = remember { MutableInteractionSource() }
     val hideFromRecentsInteraction = remember { MutableInteractionSource() }
 
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
         overlayAllowed = Settings.canDrawOverlays(context)
         ignoresBattery = power.isIgnoringBatteryOptimizations(context.packageName)
+        AutoScreenshotMonitor.refresh(appContext)
     }
 
     Column(
@@ -204,9 +217,295 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     applyRecentTaskVisibility(context)
                 },
         ) { GlassSwitch(checked = hideFromRecents, onCheckedChange = null) }
+        BackgroundSettingRow(
+            title = "厂商自启动与后台限制",
+            description = "按机型开启自启动、后台高耗电和无限制策略",
+            modifier = Modifier
+                .liquidGlass(
+                    shape = rowShape,
+                    tone = GlassTone.CLEAR,
+                    interactionSource = vendorGuideInteraction,
+                )
+                .clickable(
+                    interactionSource = vendorGuideInteraction,
+                    indication = null,
+                    role = Role.Button,
+                ) { showVendorGuide = true },
+        ) { SettingStatus("查看方法") }
+        ScreenshotDiagnosticsPanel(
+            health = health,
+            diagnostics = diagnostics,
+            notice = diagnosticNotice,
+            onRescan = {
+                val requested = ScreenshotDiagnostics.requestRescan(context)
+                diagnosticNotice = if (requested) {
+                    "已请求重新扫描，新结果会显示在下方"
+                } else {
+                    "请先启用自动监听并授予照片读取权限"
+                }
+            },
+            onClear = {
+                ScreenshotDiagnostics.clear(appContext)
+                diagnosticNotice = "已清空最近候选识别记录"
+            },
+        )
     }
     if (showLockGuide) {
         BackgroundTaskLockGuideDialog(onDismiss = { showLockGuide = false })
+    }
+    if (showVendorGuide) {
+        VendorBackgroundGuideDialog(
+            onDismiss = { showVendorGuide = false },
+            onOpenAppSettings = { openBackgroundAppDetails(context) },
+            onOpenBatterySettings = {
+                openSystemSettings(
+                    context,
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun ScreenshotDiagnosticsPanel(
+    health: ScreenshotHealthSnapshot,
+    diagnostics: ScreenshotDiagnosticsSnapshot,
+    notice: String?,
+    onRescan: () -> Unit,
+    onClear: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val healthColor = when {
+        !health.enabled -> colors.onSurfaceVariant
+        !health.hasReadPermission || (!health.serviceRunning && !health.serviceStarting) -> colors.error
+        else -> colors.primary
+    }
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                shape = RoundedCornerShape(20.dp),
+                tone = GlassTone.CLEAR,
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            text = "监听健康与识别诊断",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onSurface,
+        )
+        Text(
+            text = health.statusText(),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Medium,
+            color = healthColor,
+        )
+        health.lastRecoveryReason?.takeIf(String::isNotBlank)?.let { reason ->
+            val result = if (health.lastRecoverySucceeded) "已发起恢复" else "恢复未成功"
+            Text(
+                text = "最近恢复：$result · $reason（${formatDiagnosticTime(health.lastRecoveryAtMillis)}）",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+        if (health.enabled && !health.serviceRunning && !health.serviceStarting) {
+            health.lastStopReason?.takeIf(String::isNotBlank)?.let { reason ->
+                Text(
+                    text = "最近停止：$reason（${formatDiagnosticTime(health.lastStopAtMillis)}）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
+        if (health.pendingPreviewCount > 0) {
+            Text(
+                text = "待确认预览：${health.pendingPreviewCount} 张，尚未写入相册",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+            )
+        }
+        Text(
+            text = diagnostics.headline(),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurface,
+        )
+        Text(
+            text = diagnostics.detailText(),
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlassButton(
+                onClick = onRescan,
+                enabled = health.enabled && health.hasReadPermission && !health.serviceStarting,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                tone = GlassTone.ACCENT,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "立即重新扫描",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+            GlassButton(
+                onClick = onClear,
+                enabled = diagnostics.entries.isNotEmpty() || diagnostics.lastScanAtMillis > 0L,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(46.dp),
+                shape = RoundedCornerShape(14.dp),
+                tone = GlassTone.CLEAR,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text(
+                    text = "清空诊断记录",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
+        }
+        notice?.let {
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VendorBackgroundGuideDialog(
+    onDismiss: () -> Unit,
+    onOpenAppSettings: () -> Unit,
+    onOpenBatterySettings: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    FrameShotGlassDialog(
+        onDismissRequest = onDismiss,
+        maxWidth = 460.dp,
+    ) {
+        val dialog = LocalGlassDialogController.current
+        Text(
+            text = "厂商自启动与后台限制",
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold,
+            color = colors.onSurface,
+        )
+        Text(
+            text = "不同系统版本路径可能略有差异。允许自启动和后台运行后，截图监听更容易在锁屏或清理后台后继续工作。",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+        VendorGuideEntry(
+            title = "小米 / 红米",
+            body = "应用设置 > 授权管理 > 自启动；省电策略选择「无限制」。",
+        )
+        VendorGuideEntry(
+            title = "OPPO / 一加 / realme",
+            body = "应用 > 自启动；电池 > 应用耗电管理 > 允许后台运行。",
+        )
+        VendorGuideEntry(
+            title = "vivo / iQOO",
+            body = "应用与权限 > 权限管理 > 自启动；电池 > 后台耗电管理 > 允许后台高耗电。",
+        )
+        VendorGuideEntry(
+            title = "华为 / 荣耀",
+            body = "应用启动管理 > 关闭自动管理，允许自启动、关联启动和后台活动。",
+        )
+        VendorGuideEntry(
+            title = "三星 Galaxy",
+            body = "电池 > 后台使用限制 > 从不自动休眠的应用，加入壳图。",
+        )
+        VendorGuideEntry(
+            title = "Google Pixel / 原生 Android",
+            body = "电池 > 不受限制；并在应用信息中允许后台使用。",
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            GlassButton(
+                onClick = { dialog.dismiss { onOpenAppSettings() } },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                tone = GlassTone.CLEAR,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = "应用设置",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            GlassButton(
+                onClick = { dialog.dismiss { onOpenBatterySettings() } },
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(16.dp),
+                tone = GlassTone.ACCENT,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+            ) {
+                Text(
+                    text = "电池优化",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+        GlassButton(
+            onClick = { dialog.dismiss() },
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            tone = GlassTone.CLEAR,
+        ) {
+            Text(
+                text = "知道了",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VendorGuideEntry(
+    title: String,
+    body: String,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .liquidGlass(
+                shape = RoundedCornerShape(14.dp),
+                tone = GlassTone.CLEAR,
+            )
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        Text(
+            text = body,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

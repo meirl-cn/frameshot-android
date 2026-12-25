@@ -2,6 +2,7 @@ package com.frameshot.app
 
 import android.app.Application
 import android.content.Context
+import android.content.SharedPreferences
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -47,7 +49,38 @@ data class ExportProgress(val completed: Int, val total: Int)
 
 private const val UpdatePreferencesName = "frameshot_updates"
 private const val DismissedUpdateKey = "dismissed_version_code"
+private const val LastCheckAtKey = "last_check_at"
+private const val LastSuccessVersionCodeKey = "last_success_version_code"
+private const val LastSuccessVersionNameKey = "last_success_version_name"
+private const val LastFailureTypeKey = "last_failure_type"
+private const val LastFailureAtKey = "last_failure_at"
+private const val CachedManifestKey = "cached_manifest_json"
 internal const val AutomaticUpdateCheckIntervalMs = 10 * 60 * 1000L
+internal const val AutomaticUpdateRetryIntervalMs = 5 * 60 * 1000L
+
+private fun SharedPreferences.readStringValue(key: String): String? =
+    when (val value = all[key]) {
+        is String -> value
+        else -> null
+    }
+
+private fun SharedPreferences.readIntValue(key: String): Int? =
+    when (val value = all[key]) {
+        is Int -> value
+        is Long -> value
+            .takeIf { it in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong() }
+            ?.toInt()
+        is String -> value.toIntOrNull()
+        else -> null
+    }
+
+private fun SharedPreferences.readTimestampValue(key: String): Long? =
+    when (val value = all[key]) {
+        is Long -> value
+        is Int -> value.toLong()
+        is String -> value.toLongOrNull()
+        else -> null
+    }?.takeIf { it > 0L }
 
 class FrameShotViewModel(application: Application) : AndroidViewModel(application) {
     val files = ImageFiles(application)
@@ -69,7 +102,7 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
     private val exported = MutableStateFlow<ExportResult?>(null)
     val exportResult = exported.asStateFlow()
 
-    private val update = MutableStateFlow(UpdateUiState())
+    private val update = MutableStateFlow(readPersistedUpdateState())
     val updateState = update.asStateFlow()
 
     private val undo = ArrayDeque<EditorState>()
@@ -80,39 +113,128 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
     private var customFrameJob: Job? = null
     private var blurJob: Job? = null
     private var updateJob: Job? = null
+    private var artworkSyncJob: Job? = null
+    private var lastAutomaticUpdateAttemptAt = 0L
 
     private val localDevice: LocalDevice
         get() = getApplication<Application>().localDevice()
 
+    init {
+        reconcileArtworks()
+    }
+
+    /**
+     * Drops recent-artwork records whose MediaStore items were removed outside the app.
+     * Only a confirmed-missing result is pruned; permission or provider errors keep the entry.
+     */
+    fun reconcileArtworks() {
+        if (artworkSyncJob?.isActive == true) return
+        artworkSyncJob = viewModelScope.launch {
+            val stored = try {
+                store.artworks.first()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (stored.isEmpty()) return@launch
+            val missing = buildSet {
+                for (artwork in stored) {
+                    if (files.artworkExists(artwork.uri) == false) add(artwork.uri)
+                }
+            }
+            if (missing.isEmpty()) return@launch
+            try {
+                store.pruneArtworks(missing)
+                missing.forEach(::invalidateArtworkThumbnail)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The next resume retries; keep the records when persistence is unavailable.
+            }
+        }
+    }
+
     fun checkForUpdates(manual: Boolean = true) {
         if (updateJob?.isActive == true) return
+        val requestedAt = System.currentTimeMillis()
+        if (!manual) {
+            val retryInterval = if (
+                updatePreferences.readStringValue(LastFailureTypeKey) != null
+            ) {
+                AutomaticUpdateRetryIntervalMs
+            } else {
+                AutomaticUpdateCheckIntervalMs
+            }
+            val elapsed = requestedAt - lastAutomaticUpdateAttemptAt
+            if (lastAutomaticUpdateAttemptAt > 0L && elapsed in 0L until retryInterval) return
+        }
         val manifestUrl = BuildConfig.UPDATE_MANIFEST_URL.trim()
         if (manifestUrl.isEmpty()) {
-            if (manual) update.value = UpdateUiState(statusMessage = "更新通道尚未配置")
+            if (manual) {
+                update.value = update.value.copy(
+                    checking = false,
+                    statusMessage = "更新通道尚未配置",
+                    usingCachedManifest = false,
+                )
+            }
             return
         }
+        lastAutomaticUpdateAttemptAt = requestedAt
         updateJob = viewModelScope.launch {
-            update.value = update.value.copy(checking = true, statusMessage = null)
-            AppUpdateRepository.fetch(manifestUrl)
+            update.value = update.value.copy(
+                checking = true,
+                statusMessage = null,
+                usingCachedManifest = false,
+            )
+            AppUpdateRepository.fetch(AppUpdateRepository.updateManifestUrls(manifestUrl))
                 .onSuccess { release ->
-                    val dismissedVersion = updatePreferences.getInt(DismissedUpdateKey, 0)
+                    val checkedAt = System.currentTimeMillis()
+                    val dismissedVersion = readDismissedVersion()
                     val hasNewerVersion = release.versionCode > BuildConfig.VERSION_CODE
                     val shouldShow = hasNewerVersion &&
                         (manual || release.versionCode > dismissedVersion)
+                    persistUpdateSuccess(release, checkedAt)
                     update.value = UpdateUiState(
                         available = release.takeIf { shouldShow },
                         statusMessage = if (manual && !hasNewerVersion) {
                             "当前已是最新版本"
                         } else null,
+                        lastCheckedAt = checkedAt,
+                        lastSuccessVersionCode = release.versionCode,
+                        lastSuccessVersionName = release.versionName,
                     )
                 }
                 .onFailure { failure ->
-                    update.value = if (manual) {
-                        UpdateUiState(
-                            statusMessage = AppUpdateRepository.userMessage(failure),
+                    val checkedAt = System.currentTimeMillis()
+                    val failureType = AppUpdateRepository.failureType(failure)
+                    persistUpdateFailure(failureType, checkedAt)
+                    val persisted = readPersistedUpdateState()
+                    val cachedRelease = readCachedUpdateRelease()
+                    if (cachedRelease == null) {
+                        update.value = persisted.copy(
+                            statusMessage = if (manual) {
+                                AppUpdateRepository.userMessage(failure)
+                            } else null,
+                            usingCachedManifest = false,
                         )
                     } else {
-                        update.value.copy(checking = false)
+                        val dismissedVersion = readDismissedVersion()
+                        val hasNewerVersion = cachedRelease.versionCode > BuildConfig.VERSION_CODE
+                        val shouldShow = hasNewerVersion &&
+                            (manual || cachedRelease.versionCode > dismissedVersion)
+                        update.value = persisted.copy(
+                            available = cachedRelease.copy(fromCache = true)
+                                .takeIf { shouldShow },
+                            statusMessage = if (manual) {
+                                if (hasNewerVersion) {
+                                    "更新通道异常，已使用缓存清单"
+                                } else {
+                                    "更新通道异常，缓存中无可用新版本"
+                                }
+                            } else null,
+                            usingCachedManifest = true,
+                        )
                     }
                 }
         }
@@ -120,8 +242,52 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun dismissUpdate() {
         val release = update.value.available ?: return
-        updatePreferences.edit().putInt(DismissedUpdateKey, release.versionCode).apply()
+        updatePreferences.edit()
+            .putInt(DismissedUpdateKey, release.versionCode)
+            .apply()
         update.value = update.value.copy(available = null)
+    }
+
+    private fun readDismissedVersion(): Int =
+        updatePreferences.readIntValue(DismissedUpdateKey)?.coerceAtLeast(0) ?: 0
+
+    private fun readPersistedUpdateState(): UpdateUiState = UpdateUiState(
+        lastCheckedAt = updatePreferences.readTimestampValue(LastCheckAtKey),
+        lastSuccessVersionCode = updatePreferences.readIntValue(LastSuccessVersionCodeKey)
+            ?.takeIf { it > 0 },
+        lastSuccessVersionName = updatePreferences.readStringValue(LastSuccessVersionNameKey)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() },
+        failureType = updatePreferences.readStringValue(LastFailureTypeKey)?.let { storedType ->
+            UpdateFailureType.fromPreferenceValue(storedType) ?: UpdateFailureType.UNKNOWN
+        },
+        failureAt = updatePreferences.readTimestampValue(LastFailureAtKey),
+    )
+
+    private fun persistUpdateSuccess(release: UpdateRelease, checkedAt: Long) {
+        updatePreferences.edit()
+            .putLong(LastCheckAtKey, checkedAt)
+            .putInt(LastSuccessVersionCodeKey, release.versionCode)
+            .putString(LastSuccessVersionNameKey, release.versionName)
+            .putString(CachedManifestKey, AppUpdateRepository.encodeManifest(release))
+            .remove(LastFailureTypeKey)
+            .remove(LastFailureAtKey)
+            .apply()
+    }
+
+    private fun persistUpdateFailure(failureType: UpdateFailureType, checkedAt: Long) {
+        updatePreferences.edit()
+            .putLong(LastCheckAtKey, checkedAt)
+            .putString(LastFailureTypeKey, failureType.preferenceValue)
+            .putLong(LastFailureAtKey, checkedAt)
+            .apply()
+    }
+
+    private fun readCachedUpdateRelease(): UpdateRelease? {
+        val raw = updatePreferences.readStringValue(CachedManifestKey)
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+        return runCatching { AppUpdateRepository.parseManifest(raw) }.getOrNull()
     }
 
     fun openPhotos(uris: List<Uri>, entry: PhotoEntry = PhotoEntry.PICKER) =
@@ -168,7 +334,7 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
         stopLoading()
         current.value = null
         if (closing?.entry == PhotoEntry.AUTOMATIC &&
-            closing.automaticSourceCleanup == SourceCleanupResult.DELETED &&
+            closing.automaticSourceCleanup != SourceCleanupResult.NOT_ATTEMPTED &&
             closing.automaticSourceKey != null
         ) {
             viewModelScope.launch { files.deleteCachedEditSource(closing.automaticSourceKey) }
@@ -310,11 +476,10 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
                             }
                             if (cached != null) {
                                 cleanup = files.deleteOriginalScreenshot(session.automaticSource)
-                                if (cleanup == SourceCleanupResult.DELETED) {
-                                    nextUris = listOf(cached)
-                                } else {
-                                    files.deleteCachedEditSource(cacheKey!!)
-                                }
+                                // Keep working from the private copy once an export exists, even
+                                // if the original could not be deleted yet. The user may approve
+                                // system-mediated cleanup later while this editor is still open.
+                                nextUris = listOf(cached)
                             } else {
                                 // Never delete the original without a usable edit copy.
                                 cleanup = SourceCleanupResult.RETAINED_FAILED
@@ -329,7 +494,14 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
                         automaticWasSaved = true,
                         automaticSourceCleanup = cleanup,
                     )
-                    exported.value = result.copy(originalCleanup = cleanup)
+                    exported.value = result.copy(
+                        originalCleanup = cleanup,
+                        pendingCleanupUri = if (
+                            cleanup == SourceCleanupResult.RETAINED_NO_PERMISSION
+                        ) {
+                            session.automaticSource
+                        } else null,
+                    )
                     updateStore("图片已保存，相册记录更新失败") { store.addArtworks(result.artworks) }
                 } else {
                     messages.emit("导出失败，请检查图片访问权限和储存空间")

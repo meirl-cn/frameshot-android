@@ -58,8 +58,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 
 private enum class SponsorMethod {
     WeChat,
@@ -336,8 +341,13 @@ private fun UpdateCard(
     val subtitle = when {
         state.checking -> "正在检查新版本…"
         state.statusMessage != null -> state.statusMessage
-        else -> "当前版本 ${BuildConfig.VERSION_NAME} · 进入应用自动检查"
+        state.usingCachedManifest -> "更新通道异常，已使用缓存清单"
+        state.failureType != null -> "更新通道异常，点按重试"
+        state.available != null -> "发现新版本 v${state.available.versionName}"
+        else -> "当前版本 ${BuildConfig.VERSION_NAME} · 自动检查已开启"
     }
+    val metadata = updateMetadataText(state)
+    val hasActiveFailure = state.failureType != null && !state.checking
 
     Box(
         modifier = Modifier
@@ -397,8 +407,26 @@ private fun UpdateCard(
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
+                    color = if (hasActiveFailure) {
+                        colorScheme.error.copy(alpha = 0.92f)
+                    } else {
+                        colorScheme.onSurfaceVariant
+                    },
                 )
+                if (metadata != null) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = metadata,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasActiveFailure) {
+                            colorScheme.error.copy(alpha = 0.82f)
+                        } else {
+                            colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
+                        },
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             Box(
@@ -415,6 +443,36 @@ private fun UpdateCard(
             }
         }
     }
+}
+
+private fun updateMetadataText(state: UpdateUiState): String? {
+    val parts = mutableListOf<String>()
+    if (!state.checking) {
+        state.failureType?.let { parts += it.label }
+    }
+    (state.lastCheckedAt ?: state.failureAt)?.let { checkedAt ->
+        parts += "上次检查 ${formatUpdateCheckTime(checkedAt)}"
+    }
+    if (!state.checking && state.failureType == null) {
+        state.lastSuccessVersionName?.let { versionName ->
+            parts += "清单 v$versionName"
+        }
+    }
+    return parts.takeIf { it.isNotEmpty() }?.joinToString(" · ")
+}
+
+private fun formatUpdateCheckTime(timestamp: Long): String {
+    val checked = Calendar.getInstance().apply { timeInMillis = timestamp }
+    val now = Calendar.getInstance()
+    val sameDay = checked.get(Calendar.YEAR) == now.get(Calendar.YEAR) &&
+        checked.get(Calendar.DAY_OF_YEAR) == now.get(Calendar.DAY_OF_YEAR)
+    val sameYear = checked.get(Calendar.YEAR) == now.get(Calendar.YEAR)
+    val pattern = when {
+        sameDay -> "HH:mm"
+        sameYear -> "M月d日 HH:mm"
+        else -> "yyyy年M月d日 HH:mm"
+    }
+    return SimpleDateFormat(pattern, Locale.CHINA).format(Date(timestamp))
 }
 
 @Composable

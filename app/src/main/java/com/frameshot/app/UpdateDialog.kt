@@ -130,8 +130,13 @@ internal fun UpdateAvailableDialog(
                 )
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
+            val sourceHint = if (release.fromCache) {
+                "更新通道暂时无法连接，当前信息来自最近一次有效的缓存清单。安装包仍将通过下载页面提供。"
+            } else {
+                "安装包将通过下载页面提供，下载后按系统提示安装。"
+            }
             Text(
-                text = "安装包将通过下载页面提供，下载后按系统提示安装。",
+                text = sourceHint,
                 style = MaterialTheme.typography.bodySmall,
                 color = colorScheme.onSurfaceVariant,
             )

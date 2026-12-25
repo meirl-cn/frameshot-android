@@ -290,7 +290,7 @@ internal fun AutoScreenshotControl(
                         AutoScreenshotMode.AUTO_SAVE ->
                             "自动保存流程：新截图自动加壳并写入相册，可在左下角小窗查看、编辑或删除成品。"
                         AutoScreenshotMode.PREVIEW_FIRST ->
-                            "预览优先流程：新截图先生成加壳预览，不写入相册；在小窗点保存后才存成品。"
+                            "预览优先流程：新截图只生成待确认预览，不写入相册；暂时无法显示时会保留草稿，解锁或点通知后继续处理。"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.onSurfaceVariant,
@@ -516,7 +516,7 @@ private fun ScreenshotModeOption(
         AutoScreenshotMode.AUTO_SAVE ->
             "自动加壳并写入相册，小窗可查看、编辑或删除加壳成品。"
         AutoScreenshotMode.PREVIEW_FIRST ->
-            "自动加壳但暂不写入相册，小窗点保存后再存成品；未授权悬浮窗时会自动保存避免丢失。"
+            "暂不写入相册，小窗确认保存后才存成品；锁屏、未授权悬浮窗或小窗创建失败时保留待确认草稿，不会自动保存。"
     }
     Row(
         modifier = Modifier
