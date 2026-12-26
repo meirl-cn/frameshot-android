@@ -1,10 +1,9 @@
 {
-  "versionCode": 12,
-  "versionName": "1.2.9",
-  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.9/FrameShot-1.2.9-release.apk",
+  "versionCode": 13,
+  "versionName": "1.2.10",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.10/FrameShot-1.2.10-release.apk",
   "changelog": [
-    "修复预览小窗被背景层撑成全屏的问题，恢复自适应高度与完整布局",
-    "修复玻璃底色透明度被覆盖的问题，恢复柔焦透明液态玻璃效果",
-    "重做面板透射层与玻璃染色层次，优化操作按钮透明度和边缘高光"
+    "修复版本更新下载跳转，通过系统 ACTION_VIEW 交给外部浏览器打开下载页",
+    "下载页面由独立系统浏览器加载，FrameShot 留在后台"
   ]
 }
