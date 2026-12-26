@@ -63,8 +63,10 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.IntOffset
@@ -382,11 +384,15 @@ internal fun GlassButton(
     content: @Composable RowScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val enabledTone = if (enabled) tone else GlassTone.CLEAR
     Row(
         modifier.defaultMinSize(minHeight = 44.dp, minWidth = 44.dp)
             .liquidGlass(shape, enabledTone, interactionSource = interaction)
-            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(interaction, indication = null, enabled = enabled, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
             .padding(contentPadding),
         horizontalArrangement = Arrangement.Center,
         verticalAlignment = Alignment.CenterVertically,
@@ -422,13 +428,18 @@ internal fun GlassSwitch(
     enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val onToggle = onCheckedChange
     val offset by animateDpAsState(
         targetValue = if (checked) 26.dp else 3.dp,
         animationSpec = spring(stiffness = 490f, dampingRatio = 0.69f),
         label = "Glass switch",
     )
-    val touch = if (onCheckedChange != null) {
-        Modifier.toggleable(checked, interaction, null, enabled, Role.Switch, onCheckedChange)
+    val touch = if (onToggle != null) {
+        Modifier.toggleable(checked, interaction, null, enabled, Role.Switch) { next ->
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onToggle(next)
+        }
     } else Modifier
     Box(
         modifier.size(52.dp, 30.dp)

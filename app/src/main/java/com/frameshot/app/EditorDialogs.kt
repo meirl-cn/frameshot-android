@@ -67,7 +67,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -789,12 +791,19 @@ internal fun ExportResultDialog(
     result: ExportResult,
     onDismiss: () -> Unit,
     onShare: () -> Unit,
+    onView: (() -> Unit)? = null,
     onCleanupOriginal: ((Uri) -> Unit)? = null,
 ) {
     val saved = result.artworks.size
+    val haptics = LocalHapticFeedback.current
     val buttonShape = RoundedCornerShape(18.dp)
     val pendingCleanup = result.pendingCleanupUri?.takeIf {
         result.originalCleanup == SourceCleanupResult.RETAINED_NO_PERMISSION && onCleanupOriginal != null
+    }
+    LaunchedEffect(Unit) {
+        if (saved > 0) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
     }
 
     FrameShotGlassDialog(
@@ -835,6 +844,19 @@ internal fun ExportResultDialog(
                 tone = GlassTone.PANEL,
             ) {
                 DialogButtonLabel("授权清理系统原图")
+            }
+        }
+
+        if (onView != null && saved > 0) {
+            GlassButton(
+                onClick = { dialog.dismiss { onView() } },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = buttonShape,
+                tone = GlassTone.PANEL,
+            ) {
+                DialogButtonLabel("查看成品")
             }
         }
 

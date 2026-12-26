@@ -42,7 +42,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -64,6 +66,7 @@ internal fun AutoScreenshotControl(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val monitorState by AutoScreenshotMonitor.state.collectAsStateWithLifecycle()
     var photoAvailable by remember { mutableStateOf(AutoScreenshotMonitor.hasReadPermission(context)) }
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -162,6 +165,7 @@ internal fun AutoScreenshotControl(
     }
 
     val setMonitoring: (Boolean) -> Unit = { enabled ->
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         if (enabled) {
             permissionAttempted = true
             permissionNotice = null
@@ -366,6 +370,7 @@ internal fun AutoScreenshotControl(
                             indication = null,
                             role = Role.Switch,
                         ) { enabled ->
+                            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             AutoScreenshotMonitor.setOnlyKeepFramed(context, enabled)
                             onlyKeepFramed = enabled
                         },
@@ -512,6 +517,7 @@ private fun ScreenshotModeOption(
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val description = when (option) {
         AutoScreenshotMode.AUTO_SAVE ->
             "自动加壳并写入相册，小窗可查看、编辑或删除加壳成品。"
@@ -530,7 +536,12 @@ private fun ScreenshotModeOption(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.RadioButton,
-                onClick = onSelect,
+                onClick = {
+                    if (!selected) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onSelect()
+                    }
+                },
             )
             .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,

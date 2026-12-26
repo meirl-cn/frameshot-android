@@ -1,9 +1,10 @@
 {
-  "versionCode": 15,
-  "versionName": "1.2.12",
-  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/tag/v1.2.12",
+  "versionCode": 16,
+  "versionName": "1.2.13",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/tag/v1.2.13",
   "changelog": [
-    "修复部分链接被 GitHub 等第三方应用接管、改用其内置浏览器打开的问题",
-    "更新下载链接现在直接交给系统默认浏览器打开"
+    "主界面下滑浏览时底部导航自动收起，停止滚动或上滑后回弹，点击当前标签回到顶部",
+    "编辑页滑杆增加刻度触感与数值高亮，按钮和开关统一轻触反馈",
+    "导出完成后可直接查看成品"
   ]
 }

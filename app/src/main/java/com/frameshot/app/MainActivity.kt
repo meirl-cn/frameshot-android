@@ -316,7 +316,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                         selected = mainPage,
                         onSelect = { mainPage = it },
                         liveGlass = liveGlass,
-                    ) { tab, contentPadding ->
+                    ) { tab, contentPadding, listState ->
                         pageStates.SaveableStateProvider(tab.name) {
                             when (tab) {
                                 MainPage.HOME -> HomeScreen(
@@ -328,7 +328,8 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                                     onArtwork = { artwork = it },
                                     onDeleteArtwork = deleteArtwork,
                                     hero = { modifier -> DemoHero(demo, model.files, modifier) },
-                                    contentPadding = contentPadding
+                                    contentPadding = contentPadding,
+                                    listState = listState,
                                 )
                                 MainPage.ABOUT -> AboutScreen(
                                     contentPadding = contentPadding,
@@ -336,6 +337,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                                     updateState = updateState,
                                     onCheckUpdate = { model.checkForUpdates(manual = true) },
                                     onOpenSponsor = { sponsorOpen = true },
+                                    listState = listState,
                                 )
                             }
                         }
@@ -380,6 +382,7 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                 result = result,
                 onDismiss = model::dismissResult,
                 onShare = { shareArtworks(result.artworks) },
+                onView = { artwork = result.artworks.firstOrNull() },
                 onCleanupOriginal = { uri ->
                     val confirmation = ScreenshotCleanup.deleteConfirmationIntent(context, uri)
                     if (confirmation != null) {

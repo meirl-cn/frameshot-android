@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,8 +50,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -120,6 +124,7 @@ internal fun AboutScreen(
     onCheckUpdate: () -> Unit = {},
     onOpenSponsor: () -> Unit = {},
     modifier: Modifier = Modifier,
+    listState: LazyListState = rememberLazyListState(),
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -130,6 +135,7 @@ internal fun AboutScreen(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
+            state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
@@ -338,6 +344,7 @@ private fun UpdateCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val subtitle = when {
         state.checking -> "正在检查新版本…"
         state.statusMessage != null -> state.statusMessage
@@ -363,7 +370,10 @@ private fun UpdateCard(
                 indication = null,
                 enabled = !state.checking,
                 role = Role.Button,
-                onClick = onCheck,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCheck()
+                },
             )
             .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
@@ -479,6 +489,7 @@ private fun formatUpdateCheckTime(timestamp: Long): String {
 private fun SponsorCard(onClick: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val cardShape = RoundedCornerShape(28.dp)
 
     Box(
@@ -494,7 +505,10 @@ private fun SponsorCard(onClick: () -> Unit) {
                 interactionSource = interactionSource,
                 indication = null,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
             )
             .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {

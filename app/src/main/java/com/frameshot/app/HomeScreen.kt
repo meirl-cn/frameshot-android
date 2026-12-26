@@ -34,6 +34,8 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -64,8 +66,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -100,6 +104,7 @@ fun HomeScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onDeleteArtwork: (Artwork) -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
 ) {
     val artworkRows = remember(artworks) { artworks.chunked(2) }
 
@@ -110,6 +115,7 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
+            state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
@@ -169,6 +175,7 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val supportsDynamicColor = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
     val dynamicColorInteraction = remember { MutableInteractionSource() }
     val dynamicColorEnabled = settings.dynamicColor && supportsDynamicColor
@@ -234,6 +241,7 @@ fun SettingsScreen(
                             interactionSource = dynamicColorInteraction,
                             indication = null,
                             onValueChange = { enabled ->
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onChange(settings.copy(dynamicColor = enabled))
                             },
                         )
@@ -609,6 +617,7 @@ private fun QuickAction(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val shape = RoundedCornerShape(22.dp)
 
     Column(
@@ -623,7 +632,10 @@ private fun QuickAction(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
             )
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
@@ -730,6 +742,7 @@ private fun ArtworkCard(
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val title = artwork.title.ifBlank { "未命名作品" }
     val dimensions = if (artwork.width > 0 && artwork.height > 0) {
         "${artwork.width} × ${artwork.height}"
@@ -748,7 +761,10 @@ private fun ArtworkCard(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
-                onClick = onClick,
+                onClick = {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClick()
+                },
             ),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -917,6 +933,7 @@ private fun ThemeSelector(
     onChange: (UserSettings) -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     val modes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
 
     Row(
@@ -949,7 +966,12 @@ private fun ThemeSelector(
                         interactionSource = interaction,
                         indication = null,
                         role = Role.RadioButton,
-                        onClick = { onChange(settings.copy(theme = mode)) },
+                        onClick = {
+                            if (!selected) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onChange(settings.copy(theme = mode))
+                            }
+                        },
                     )
                     .padding(horizontal = 4.dp, vertical = 10.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

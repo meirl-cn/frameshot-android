@@ -59,6 +59,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -575,6 +577,7 @@ private fun AdjustControls(edit: EditorState, model: FrameShotViewModel) {
 @Composable
 internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
     Row(
         Modifier.fillMaxWidth()
             .liquidGlass(CircleShape, tone = GlassTone.CLEAR)
@@ -617,7 +620,12 @@ internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, 
                         interactionSource = interaction,
                         indication = null,
                         role = Role.Tab,
-                        onClick = { onSelect(option) }
+                        onClick = {
+                            if (!active) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onSelect(option)
+                            }
+                        },
                     ),
                 contentAlignment = Alignment.Center
             ) {
@@ -639,6 +647,7 @@ internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, 
 private fun SelectableGlassChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = when {
@@ -670,7 +679,12 @@ private fun SelectableGlassChip(label: String, selected: Boolean, onClick: () ->
                 selected = selected,
                 interactionSource = interaction,
                 indication = null,
-                onClick = onClick
+                onClick = {
+                    if (!selected) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
+                },
             )
             .padding(horizontal = 14.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
@@ -703,22 +717,57 @@ internal fun SliderRow(
     format: (Float) -> String, onFinished: (() -> Unit)? = null, onChange: (Float) -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val dragged by interaction.collectIsDraggedAsState()
+    val valueScale by animateFloatAsState(
+        targetValue = if (dragged) 1.1f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
+        label = "sliderValueScale",
+    )
+    val valueInk by animateColorAsState(
+        targetValue = if (dragged) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        animationSpec = tween(durationMillis = 140),
+        label = "sliderValueInk",
+    )
+    val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
+    var lastDetent by remember { mutableStateOf(Int.MIN_VALUE) }
     Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.width(64.dp), style = MaterialTheme.typography.labelMedium)
         Slider(
             value = value.coerceIn(range),
-            onValueChange = onChange,
+            onValueChange = { raw ->
+                val clamped = raw.coerceIn(range)
+                val detent = (((clamped - range.start) / span) * 20f).roundToInt()
+                if (lastDetent != Int.MIN_VALUE && detent != lastDetent) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+                lastDetent = detent
+                onChange(clamped)
+            },
             modifier = Modifier.weight(1f).semantics { contentDescription = label },
             enabled = true,
-            onValueChangeFinished = onFinished,
+            onValueChangeFinished = {
+                lastDetent = Int.MIN_VALUE
+                onFinished?.invoke()
+            },
             interactionSource = interaction,
             thumb = { GlassSliderThumb(interaction) },
             track = { state -> GlassSliderTrack(state) },
             valueRange = range
         )
         Text(
-            format(value), modifier = Modifier.padding(start = 11.dp).width(40.dp),
-            style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            text = format(value),
+            modifier = Modifier.padding(start = 11.dp).width(40.dp).graphicsLayer {
+                scaleX = valueScale
+                scaleY = valueScale
+            },
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (dragged) FontWeight.Bold else FontWeight.Medium,
+            color = valueInk,
             maxLines = 1
         )
     }
@@ -862,6 +911,7 @@ private fun SwatchBar(colors: List<Pair<String, Int>>, selected: Int, onSelect: 
 private fun ColorSwatch(colors: List<Color>, description: String, selected: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = when {
@@ -889,7 +939,12 @@ private fun ColorSwatch(colors: List<Color>, description: String, selected: Bool
                 interactionSource = interaction,
                 indication = null,
                 role = Role.RadioButton,
-                onClick = onClick
+                onClick = {
+                    if (!selected) {
+                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onClick()
+                    }
+                },
             )
             .semantics { contentDescription = description }
             .padding(5.dp)

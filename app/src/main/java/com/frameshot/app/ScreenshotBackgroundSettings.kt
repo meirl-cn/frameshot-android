@@ -31,7 +31,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -94,6 +96,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
     val appContext = remember(context) { context.applicationContext ?: context }
     val preferences = remember(context) { AutoScreenshotMonitor.preferences(context) }
     val power = remember(context) { context.getSystemService(PowerManager::class.java) }
+    val haptics = LocalHapticFeedback.current
     var overlayAllowed by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
     var ignoresBattery by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
     var startOnBoot by remember { mutableStateOf(AutoScreenshotMonitor.startsOnBoot(context)) }
@@ -144,7 +147,10 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     interactionSource = overlayInteraction,
                     indication = null,
                     role = Role.Button,
-                ) { openScreenshotOverlaySettings(context) },
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    openScreenshotOverlaySettings(context)
+                },
         ) { SettingStatus(if (overlayAllowed) "已授权" else "去授权") }
         BackgroundSettingRow(
             title = "开机启动",
@@ -161,6 +167,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     indication = null,
                     role = Role.Switch,
                 ) { enabled ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     AutoScreenshotMonitor.setStartOnBoot(context, enabled)
                     startOnBoot = enabled
                 },
@@ -178,7 +185,10 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     interactionSource = lockGuideInteraction,
                     indication = null,
                     role = Role.Button,
-                ) { showLockGuide = true },
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showLockGuide = true
+                },
         ) { SettingStatus("查看方法") }
         BackgroundSettingRow(
             title = "忽略电池优化",
@@ -194,6 +204,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     indication = null,
                     role = Role.Button,
                 ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     openSystemSettings(context, Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
                 },
         ) { SettingStatus(if (ignoresBattery) "已允许" else "去设置") }
@@ -212,6 +223,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     indication = null,
                     role = Role.Switch,
                 ) { enabled ->
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     preferences.edit().putBoolean(HideFromRecentsKey, enabled).apply()
                     hideFromRecents = enabled
                     applyRecentTaskVisibility(context)
@@ -230,7 +242,10 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                     interactionSource = vendorGuideInteraction,
                     indication = null,
                     role = Role.Button,
-                ) { showVendorGuide = true },
+                ) {
+                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    showVendorGuide = true
+                },
         ) { SettingStatus("查看方法") }
         ScreenshotDiagnosticsPanel(
             health = health,
