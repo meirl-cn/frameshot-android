@@ -1,7 +1,7 @@
 {
   "versionCode": 15,
   "versionName": "1.2.12",
-  "downloadUrl": "https://wwwa.qyshare.com:2083/s/66wtna",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/tag/v1.2.10",
   "changelog": [
     "修复版本更新下载跳转，通过系统 ACTION_VIEW 交给外部浏览器打开下载页",
     "下载页面由独立系统浏览器加载，FrameShot 留在后台"
