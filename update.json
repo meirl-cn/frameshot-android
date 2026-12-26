@@ -1,9 +1,9 @@
 {
   "versionCode": 15,
   "versionName": "1.2.12",
-  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/tag/v1.2.10",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/tag/v1.2.12",
   "changelog": [
-    "修复版本更新下载跳转，通过系统 ACTION_VIEW 交给外部浏览器打开下载页",
-    "下载页面由独立系统浏览器加载，FrameShot 留在后台"
+    "修复部分链接被 GitHub 等第三方应用接管、改用其内置浏览器打开的问题",
+    "更新下载链接现在直接交给系统默认浏览器打开"
   ]
 }

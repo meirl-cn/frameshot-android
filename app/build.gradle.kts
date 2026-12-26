@@ -30,8 +30,8 @@ android {
         applicationId = "com.frameshot.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.2.10"
+        versionCode = 15
+        versionName = "1.2.12"
         buildConfigField("String", "UPDATE_MANIFEST_URL", updateManifestUrlLiteral)
     }
 

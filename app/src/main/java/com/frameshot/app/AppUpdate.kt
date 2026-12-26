@@ -3,6 +3,7 @@ package com.frameshot.app
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -400,10 +401,42 @@ internal object AppUpdateRepository {
 }
 
 internal fun openUpdateDownloadLink(context: Context, url: String): Boolean {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+    val uri = Uri.parse(url)
+    val defaultBrowser = defaultBrowserPackage(context)
+    if (defaultBrowser != null) {
+        val browserIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            setPackage(defaultBrowser)
+        }
+        if (startActivitySafely(context, browserIntent)) return true
+    }
+    val fallbackIntent = Intent(Intent.ACTION_VIEW, uri).apply {
         addCategory(Intent.CATEGORY_BROWSABLE)
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
+    return startActivitySafely(context, fallbackIntent)
+}
+
+private fun defaultBrowserPackage(context: Context): String? {
+    val probe = Intent(Intent.ACTION_VIEW, Uri.parse("https://example.com/")).apply {
+        addCategory(Intent.CATEGORY_BROWSABLE)
+    }
+    val resolved = context.packageManager.resolveActivity(probe, PackageManager.MATCH_DEFAULT_ONLY)
+        ?: return null
+    val activityInfo = resolved.activityInfo ?: return null
+    val packageName = activityInfo.packageName
+    val activityName = activityInfo.name.orEmpty()
+    if (packageName == "android" ||
+        packageName == "com.android.intentresolver" ||
+        activityName.contains("Resolver")
+    ) {
+        return null
+    }
+    return packageName
+}
+
+private fun startActivitySafely(context: Context, intent: Intent): Boolean {
     return try {
         context.startActivity(intent)
         true
