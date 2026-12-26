@@ -34,8 +34,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
@@ -104,7 +102,6 @@ fun HomeScreen(
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onDeleteArtwork: (Artwork) -> Unit = {},
-    listState: LazyListState = rememberLazyListState(),
 ) {
     val artworkRows = remember(artworks) { artworks.chunked(2) }
 
@@ -115,7 +112,6 @@ fun HomeScreen(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
-            state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {

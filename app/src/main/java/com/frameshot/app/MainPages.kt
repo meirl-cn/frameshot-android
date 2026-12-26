@@ -2,8 +2,6 @@ package com.frameshot.app
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -27,16 +25,11 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -47,18 +40,13 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 
 internal enum class MainPage(val label: String) {
     HOME("首页"), ABOUT("关于")
@@ -71,65 +59,11 @@ internal fun MainPages(
     selected: MainPage,
     onSelect: (MainPage) -> Unit,
     liveGlass: Boolean = true,
-    content: @Composable (MainPage, PaddingValues, LazyListState) -> Unit
+    content: @Composable (MainPage, PaddingValues) -> Unit
 ) {
     val backdrop = if (liveGlass && liveGlassSupported) rememberGraphicsLayer() else null
     var backdropOrigin by remember { mutableStateOf(Offset.Zero) }
     val haptics = LocalHapticFeedback.current
-    val density = LocalDensity.current
-    val scope = rememberCoroutineScope()
-    val homeListState = rememberLazyListState()
-    val aboutListState = rememberLazyListState()
-    val activeListState = if (selected == MainPage.HOME) homeListState else aboutListState
-    var navTucked by remember { mutableStateOf(false) }
-    val hideThresholdPx = with(density) { 42.dp.toPx() }
-    val showThresholdPx = with(density) { 14.dp.toPx() }
-
-    LaunchedEffect(selected, activeListState) {
-        navTucked = false
-        var lastPosition = activeListState.firstVisibleItemIndex * 100_000 +
-            activeListState.firstVisibleItemScrollOffset
-        var downDistance = 0f
-        var upDistance = 0f
-        snapshotFlow {
-            Triple(
-                activeListState.firstVisibleItemIndex,
-                activeListState.firstVisibleItemScrollOffset,
-                activeListState.isScrollInProgress,
-            )
-        }.collectLatest { (index, offset, scrolling) ->
-            val position = index * 100_000 + offset
-            val delta = position - lastPosition
-            lastPosition = position
-            if (!scrolling) {
-                downDistance = 0f
-                upDistance = 0f
-                delay(260)
-                navTucked = false
-            } else {
-                when {
-                    delta > 0 -> {
-                        downDistance += delta.toFloat()
-                        upDistance = 0f
-                    }
-                    delta < 0 -> {
-                        upDistance -= delta.toFloat()
-                        downDistance = 0f
-                    }
-                }
-                if (upDistance >= showThresholdPx) {
-                    navTucked = false
-                } else if (downDistance >= hideThresholdPx && index > 0) {
-                    navTucked = true
-                }
-            }
-        }
-    }
-    val navTuck by animateFloatAsState(
-        targetValue = if (navTucked) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.86f, stiffness = 430f),
-        label = "Main navigation tuck",
-    )
     val insets = WindowInsets.safeDrawing.union(
         WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)
     )
@@ -172,11 +106,7 @@ internal fun MainPages(
                 },
                 label = "mainPage"
             ) { page ->
-                content(
-                    page,
-                    contentPadding,
-                    if (page == MainPage.HOME) homeListState else aboutListState,
-                )
+                content(page, contentPadding)
             }
         }
         GlassNavigation(
@@ -185,25 +115,14 @@ internal fun MainPages(
             items = MainPage.entries,
             selected = selected,
             onSelect = { page ->
-                val pageState = if (page == MainPage.HOME) homeListState else aboutListState
                 if (page != selected) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    navTucked = false
                     onSelect(page)
-                } else if (pageState.firstVisibleItemIndex > 0 ||
-                    pageState.firstVisibleItemScrollOffset > 0
-                ) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    scope.launch { pageState.animateScrollToItem(0) }
                 }
             },
             label = MainPage::label,
             icon = { page, color, size -> MainPageIcon(page, color, size) },
             modifier = Modifier.align(Alignment.BottomCenter)
-                .graphicsLayer {
-                    translationY = navTuck * (mainGlassNavigationHeight + floatingNavigationGap + 16.dp).toPx()
-                    alpha = 1f - navTuck * 0.18f
-                }
                 .windowInsetsPadding(insets.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
                 .padding(start = 16.dp, end = 16.dp, bottom = floatingNavigationGap)
                 .widthIn(max = 246.dp)

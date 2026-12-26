@@ -23,8 +23,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -124,7 +122,6 @@ internal fun AboutScreen(
     onCheckUpdate: () -> Unit = {},
     onOpenSponsor: () -> Unit = {},
     modifier: Modifier = Modifier,
-    listState: LazyListState = rememberLazyListState(),
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -135,7 +132,6 @@ internal fun AboutScreen(
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
-            state = listState,
             contentPadding = contentPadding,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
