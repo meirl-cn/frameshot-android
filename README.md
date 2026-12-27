@@ -1,29 +1,36 @@
-# 壳图 FrameShot
+# 壳图 FrameShot · Android 截图加壳与手机样机生成器
 
-轻量的 Android 截图加壳工具。选择或分享截图后，可选择手机外框、背景、画布比例、阴影和 3D 透视，并在本机完成编辑和导出。
+壳图是一款适用于 Android 10 及以上的截图美化工具。把截图放进 iPhone、安卓手机或横版平板外框，调整背景、阴影和 3D 透视，直接在本机导出应用展示图。支持截图自动加壳，也能一次处理最多 20 张图片。
 
-当前版本为 **1.2.7**（versionCode 10），最低支持 Android 10。
+**[下载最新版 APK](https://github.com/meirl-cn/frameshot-android/releases/latest)** · [预览与下载](https://meirl-cn.github.io/frameshot-android/) · [历史版本](https://github.com/meirl-cn/frameshot-android/releases)
 
-在线下载页：[https://meirl-cn.github.io/frameshot-android/](https://meirl-cn.github.io/frameshot-android/)
+FrameShot is an Android screenshot editor and device mockup generator built with Kotlin and Jetpack Compose. Add phone or tablet frames, adjust perspective, and batch export PNG, JPEG or WebP images on your device.
 
 ## 界面预览
 
 <table>
   <tr>
-    <td align="center"><img src="docs/previews/home.png" width="240" alt="首页与示例样机"><br><sub>首页 · 液态玻璃导航</sub></td>
+    <td align="center"><img src="docs/previews/home.png" width="240" alt="壳图 Android 截图加壳首页与手机样机示例"><br><sub>首页 · 毛玻璃导航</sub></td>
     <td align="center"><img src="docs/previews/about.png" width="240" alt="关于页与版本更新入口"><br><sub>关于 · 远程版本更新</sub></td>
-    <td align="center"><img src="docs/previews/editor.png" width="240" alt="深色编辑器与 3D 倾斜"><br><sub>编辑 · 3D 倾斜</sub></td>
+    <td align="center"><img src="docs/previews/editor.png" width="240" alt="手机外框与截图 3D 透视编辑器"><br><sub>编辑 · 3D 倾斜</sub></td>
     <td align="center"><img src="docs/previews/settings.png" width="240" alt="外观与后台设置"><br><sub>设置 · 外观与后台</sub></td>
   </tr>
 </table>
 
-## 主要功能
+## 怎样给截图加壳
+
+1. 从系统相册分享截图到「壳图」，或在首页点「选择图片」。也可以左右滑动首页样机，点「试用示例」体验编辑器。
+2. 确认机型，调整外框、背景、画布比例、阴影和倾斜角度。
+3. 导出 PNG、JPEG 或 WebP。需要透明背景时，选择透明画布并导出 PNG。
+
+## 设备外框与自动加壳
 
 - 内置 iPhone、小米 / 红米、OPPO / 一加、vivo / iQOO、华为 / 荣耀、三星、Pixel、通用 Android 与平板等设备外框
 - 识别截图比例、设备信息与本机显示参数，给出初始机型匹配
-- 液态玻璃底部导航、关于页、编辑器和弹窗，支持浅色、深色与动态取色
-- 截图自动加壳，支持「自动保存 / 预览优先」两种流程，左下角跨应用预览小窗可保存、查看、编辑或删除，并可只保留加壳成品；提供后台运行加锁引导
-- 快捷设置磁贴、系统分享菜单入口、批量编辑与透明 PNG 导出
+- 「预览优先」会在截图后显示左下角小窗，确认后再保存。可在小窗中编辑或删除草稿
+- 「自动保存」会将成品写入相册，可在小窗查看、编辑或删除。开启「只保留加壳成品」后，应用会在保存成功并具备权限时清理系统原截图
+- 支持快捷设置磁贴、系统分享菜单和后台运行加锁引导
+- 悬浮毛玻璃导航、横屏双栏编辑器和长按对比原图，支持浅色、深色及 Android 12 以上系统动态取色
 - GitHub `update.json` 远程版本检查与下载页弹窗
 
 ## 构建

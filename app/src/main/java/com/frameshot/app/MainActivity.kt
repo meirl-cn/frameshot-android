@@ -174,7 +174,6 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
         )
         val snackbar = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
-        // Keep the first frame free of full-screen backdrop capture and AGSL compilation.
         var liveGlass by remember { mutableStateOf(false) }
         LaunchedEffect(Unit) {
             withFrameNanos { }
@@ -189,7 +188,6 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
         var progressSnapshot by remember { mutableStateOf<ExportProgress?>(null) }
         var progressOpen by remember { mutableStateOf(false) }
         var sponsorOpen by rememberSaveable { mutableStateOf(false) }
-        val demo = remember { Uri.parse("android.resource://" + context.packageName + "/" + R.drawable.demo_wallpaper) }
         val imageRequest = remember { PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly) }
         val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
             if (uri != null) model.openPhotos(listOf(uri))
@@ -323,11 +321,11 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                                     artworks = artworks,
                                     onPick = { photoPicker.launch(imageRequest) },
                                     onBatch = { batchPicker.launch(imageRequest) },
-                                    onDemo = { model.openPhotos(listOf(demo), PhotoEntry.DEMO) },
+                                    onDemo = model::openDemo,
                                     onSettings = { settingsOpen = true },
                                     onArtwork = { artwork = it },
                                     onDeleteArtwork = deleteArtwork,
-                                    hero = { modifier -> DemoHero(demo, model.files, modifier) },
+                                    files = model.files,
                                     contentPadding = contentPadding
                                 )
                                 MainPage.ABOUT -> AboutScreen(
@@ -431,30 +429,6 @@ private fun FrameShotApp(model: FrameShotViewModel, window: Window) {
                 !sponsorOpen,
             onVisibilityChanged = { onboardingVisible = it },
         )
-    }
-}
-
-@Composable
-private fun DemoHero(uri: Uri, files: ImageFiles, modifier: Modifier) {
-    var input by remember(uri, files) { mutableStateOf<RenderInput?>(null) }
-    LaunchedEffect(uri, files) {
-        val photo = files.decodeForDisplay(uri, longEdge = 1040)
-        if (photo != null) input = RenderInput(photo.bitmap, deviceFrames = files.loadDeviceFrames())
-    }
-    val demoStyle = remember {
-        EditorState(
-            padding = 0.20f,
-            offsetY = -0.012f,
-            rotation = 8f,
-            shadowOpacity = 0.40f,
-            shadowBlur = 0.36f,
-            shadowX = 0f,
-            shadowY = 0.012f,
-            background = Backdrop.TRANSPARENT
-        )
-    }
-    input?.let { images ->
-        FrameCanvas(demoStyle, images, modifier, showChecker = false)
     }
 }
 

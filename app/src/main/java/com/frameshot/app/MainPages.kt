@@ -117,8 +117,8 @@ internal fun MainPages(
             onSelect = { page ->
                 if (page != selected) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onSelect(page)
                 }
+                onSelect(page)
             },
             label = MainPage::label,
             icon = { page, color, size -> MainPageIcon(page, color, size) },

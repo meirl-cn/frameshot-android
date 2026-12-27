@@ -1,5 +1,6 @@
 package com.frameshot.app
 
+import android.content.Context
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.ColorScheme
@@ -13,10 +14,7 @@ import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -38,12 +36,12 @@ private val LightColors = lightColorScheme(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFEAE4FF),
     onTertiaryContainer = Color(0xFF2F205B),
-    background = Color(0xFFF2F7FF),
-    onBackground = Color(0xFF162641),
-    surface = Color(0xFFF7FAFF),
-    onSurface = Color(0xFF162641),
-    surfaceVariant = Color(0xFFE1E9FA),
-    onSurfaceVariant = Color(0xFF475B78),
+    background = Color(0xFFF6F7F8),
+    onBackground = Color(0xFF191C20),
+    surface = Color(0xFFFAFAFB),
+    onSurface = Color(0xFF191C20),
+    surfaceVariant = Color(0xFFE9EBEE),
+    onSurfaceVariant = Color(0xFF5E656F),
     surfaceTint = Color(0xFF2452AA),
     inverseSurface = Color(0xFF253A5B),
     inverseOnSurface = Color(0xFFF1F6FF),
@@ -51,16 +49,16 @@ private val LightColors = lightColorScheme(
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFFDAD6),
     onErrorContainer = Color(0xFF410002),
-    outline = Color(0xFF647898),
-    outlineVariant = Color(0xFFC4D2EB),
+    outline = Color(0xFF777E88),
+    outlineVariant = Color(0xFFD7DBE1),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFFF8FBFF),
-    surfaceContainer = Color(0xFFEAF2FF),
-    surfaceContainerHigh = Color(0xFFE2ECFC),
-    surfaceContainerHighest = Color(0xFFD7E5FA),
-    surfaceContainerLow = Color(0xFFF1F7FF),
+    surfaceBright = Color(0xFFFFFFFF),
+    surfaceContainer = Color(0xFFF0F2F4),
+    surfaceContainerHigh = Color(0xFFE8EAEE),
+    surfaceContainerHighest = Color(0xFFDFE2E7),
+    surfaceContainerLow = Color(0xFFFAFAFB),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceDim = Color(0xFFCEDDF3),
+    surfaceDim = Color(0xFFE3E6EA),
 )
 
 private val DarkColors = darkColorScheme(
@@ -77,12 +75,12 @@ private val DarkColors = darkColorScheme(
     onTertiary = Color(0xFF3A2A61),
     tertiaryContainer = Color(0xFF46366D),
     onTertiaryContainer = Color(0xFFECE3FF),
-    background = Color(0xFF10172A),
-    onBackground = Color(0xFFF0F5FF),
-    surface = Color(0xFF172137),
-    onSurface = Color(0xFFF0F5FF),
-    surfaceVariant = Color(0xFF263652),
-    onSurfaceVariant = Color(0xFFC0CFE7),
+    background = Color(0xFF141517),
+    onBackground = Color(0xFFF1F2F4),
+    surface = Color(0xFF191A1D),
+    onSurface = Color(0xFFF1F2F4),
+    surfaceVariant = Color(0xFF282A2E),
+    onSurfaceVariant = Color(0xFFB0B5BD),
     surfaceTint = Color(0xFFB4CFFF),
     inverseSurface = Color(0xFFEDF4FF),
     inverseOnSurface = Color(0xFF20324D),
@@ -90,16 +88,16 @@ private val DarkColors = darkColorScheme(
     onError = Color(0xFF690005),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
-    outline = Color(0xFF8C9FBD),
-    outlineVariant = Color(0xFF425573),
+    outline = Color(0xFF8C929B),
+    outlineVariant = Color(0xFF3B3E44),
     scrim = Color(0xFF000000),
-    surfaceBright = Color(0xFF384D73),
-    surfaceContainer = Color(0xFF253452),
-    surfaceContainerHigh = Color(0xFF2D3E5D),
-    surfaceContainerHighest = Color(0xFF394C70),
-    surfaceContainerLow = Color(0xFF1D2A45),
-    surfaceContainerLowest = Color(0xFF0E172B),
-    surfaceDim = Color(0xFF10172A),
+    surfaceBright = Color(0xFF36393E),
+    surfaceContainer = Color(0xFF202226),
+    surfaceContainerHigh = Color(0xFF282A2F),
+    surfaceContainerHighest = Color(0xFF303338),
+    surfaceContainerLow = Color(0xFF1B1C20),
+    surfaceContainerLowest = Color(0xFF101113),
+    surfaceDim = Color(0xFF111214),
 )
 
 private val FrameShotTypography = Typography(
@@ -108,28 +106,28 @@ private val FrameShotTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 36.sp,
         lineHeight = 42.sp,
-        letterSpacing = (-0.5).sp,
+        letterSpacing = 0.sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 30.sp,
         lineHeight = 36.sp,
-        letterSpacing = (-0.3).sp,
+        letterSpacing = 0.sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Bold,
         fontSize = 26.sp,
         lineHeight = 32.sp,
-        letterSpacing = (-0.2).sp,
+        letterSpacing = 0.sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.Default,
-        fontWeight = FontWeight.Bold,
+        fontWeight = FontWeight.SemiBold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = (-0.15).sp,
+        letterSpacing = 0.sp,
     ),
     titleLarge = TextStyle(
         fontFamily = FontFamily.Default,
@@ -140,14 +138,14 @@ private val FrameShotTypography = Typography(
     titleMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 17.sp,
+        lineHeight = 23.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.Default,
@@ -158,14 +156,14 @@ private val FrameShotTypography = Typography(
     bodyMedium = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 21.sp,
+        fontSize = 15.sp,
+        lineHeight = 22.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.Default,
         fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 18.sp,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.Default,
@@ -195,114 +193,11 @@ private val FrameShotShapes = Shapes(
     extraLarge = androidx.compose.foundation.shape.RoundedCornerShape(32.dp),
 )
 
-@Immutable
-internal data class FrameShotPalette(
-    val backgroundGradient: List<Color>,
-    val surfaceElevated: Color,
-    val surfaceMuted: Color,
-    val hairline: Color,
-    val heroGradient: List<Color>,
-    val heroGlowPrimary: Color,
-    val heroGlowSecondary: Color,
-    val heroBorder: Color,
-    val onHero: Color,
-    val shadow: Color,
-    val brandGradient: List<Color>,
-    val brandForeground: Color,
-    val iconWell: Color,
-)
-
-private val LightFrameShotPalette = FrameShotPalette(
-    backgroundGradient = listOf(
-        Color(0xFFF5FAFF),
-        Color(0xFFE2EDFF),
-        Color(0xFFEAE9FC),
-    ),
-    surfaceElevated = Color(0xFFFFFFFF),
-    surfaceMuted = Color(0xFFE5EDFC),
-    hairline = Color(0xFFCEDCF3),
-    heroGradient = listOf(
-        Color(0xFFD9E9FF),
-        Color(0xFFF2E9FF),
-        Color(0xFFDDF5FA),
-    ),
-    heroGlowPrimary = Color(0xFFACC8FD),
-    heroGlowSecondary = Color(0xFFB9ADF9),
-    heroBorder = Color(0xB3FFFFFF),
-    onHero = Color(0xFF152D56),
-    shadow = Color(0xFF405C8D),
-    brandGradient = listOf(
-        Color(0xFF2B55A9),
-        Color(0xFF728DE0),
-    ),
-    brandForeground = Color(0xFFFFFFFF),
-    iconWell = Color(0xFFE0EAFF),
-)
-
-private val DarkFrameShotPalette = FrameShotPalette(
-    backgroundGradient = listOf(
-        Color(0xFF10172A),
-        Color(0xFF1C2741),
-        Color(0xFF17172E),
-    ),
-    surfaceElevated = Color(0xFF1A2840),
-    surfaceMuted = Color(0xFF27344E),
-    hairline = Color(0xFF3E5374),
-    heroGradient = listOf(
-        Color(0xFF253851),
-        Color(0xFF33294F),
-        Color(0xFF244050),
-    ),
-    heroGlowPrimary = Color(0xFF4F7FB9),
-    heroGlowSecondary = Color(0xFF655294),
-    heroBorder = Color(0x33FFFFFF),
-    onHero = Color(0xFFF0F5FF),
-    shadow = Color(0xFF000000),
-    brandGradient = listOf(
-        Color(0xFFABCAFF),
-        Color(0xFF7D8ED7),
-    ),
-    brandForeground = Color(0xFF152749),
-    iconWell = Color(0xFF29406A),
-)
-
-internal val LocalFrameShotPalette = staticCompositionLocalOf { LightFrameShotPalette }
-
-private fun dynamicPalette(scheme: ColorScheme, dark: Boolean): FrameShotPalette {
-    val base = if (dark) DarkFrameShotPalette else LightFrameShotPalette
-    val lightAnchor = if (dark) scheme.surfaceContainerHigh else Color.White
-    val midAnchor = if (dark) scheme.surfaceContainer else Color.White
-
-    return base.copy(
-        backgroundGradient = listOf(
-            lerp(scheme.background, scheme.primaryContainer, if (dark) 0.06f else 0.12f),
-            scheme.background,
-            lerp(scheme.background, scheme.tertiaryContainer, if (dark) 0.04f else 0.08f),
-        ),
-        surfaceElevated = if (dark) scheme.surfaceContainerLow else scheme.surfaceContainerLowest,
-        surfaceMuted = scheme.surfaceContainerHigh,
-        hairline = scheme.outlineVariant.copy(alpha = if (dark) 0.72f else 0.8f),
-        heroGradient = listOf(
-            lerp(lightAnchor, scheme.primaryContainer, if (dark) 0.62f else 0.58f),
-            lerp(midAnchor, scheme.tertiaryContainer, if (dark) 0.42f else 0.48f),
-            lerp(lightAnchor, scheme.secondaryContainer, if (dark) 0.68f else 0.72f),
-        ),
-        heroGlowPrimary = scheme.primaryContainer,
-        heroGlowSecondary = scheme.tertiaryContainer,
-        heroBorder = if (dark) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.66f),
-        onHero = scheme.onSurface,
-        shadow = if (dark) Color.Black else scheme.primary.copy(alpha = 0.78f),
-        brandGradient = listOf(
-            scheme.primary,
-            lerp(scheme.primary, scheme.tertiary, 0.32f),
-        ),
-        brandForeground = scheme.onPrimary,
-        iconWell = lerp(
-            scheme.surfaceContainerHigh,
-            scheme.primaryContainer,
-            if (dark) 0.35f else 0.48f,
-        ),
-    )
+internal fun frameShotColorScheme(context: Context, dark: Boolean, dynamicColor: Boolean): ColorScheme {
+    if (dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        return if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    }
+    return if (dark) DarkColors else LightColors
 }
 
 @Composable
@@ -312,24 +207,8 @@ fun FrameShotTheme(settings: UserSettings, content: @Composable () -> Unit) {
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
-    val context = LocalContext.current
-    val useDynamicColor = settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-    val colorScheme = when {
-        useDynamicColor && darkTheme -> dynamicDarkColorScheme(context)
-        useDynamicColor -> dynamicLightColorScheme(context)
-        darkTheme -> DarkColors
-        else -> LightColors
-    }
-    val palette = when {
-        useDynamicColor -> dynamicPalette(colorScheme, darkTheme)
-        darkTheme -> DarkFrameShotPalette
-        else -> LightFrameShotPalette
-    }
-
-    CompositionLocalProvider(
-        LocalFrameShotPalette provides palette,
-        LocalContentColor provides colorScheme.onSurface,
-    ) {
+    val colorScheme = frameShotColorScheme(LocalContext.current, darkTheme, settings.dynamicColor)
+    CompositionLocalProvider(LocalContentColor provides colorScheme.onSurface) {
         MaterialTheme(
             colorScheme = colorScheme,
             typography = FrameShotTypography,

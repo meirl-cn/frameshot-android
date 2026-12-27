@@ -1,7 +1,9 @@
 package com.frameshot.app
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -9,24 +11,27 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateRotation
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -35,11 +40,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,27 +58,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.rememberGraphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -79,8 +94,15 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 private val editorNavigationClearance = editorGlassNavigationHeight + floatingNavigationGap
+private val EditorTopBarHeight = 54.dp
+private val EditorPanelShape = RoundedCornerShape(30.dp)
+private val PreviewToolbarShape = RoundedCornerShape(22.dp)
+private val QuickActionShape = RoundedCornerShape(22.dp)
+private val ArtworkFrameShape = RoundedCornerShape(24.dp)
+private val CompactArtworkFrameShape = RoundedCornerShape(18.dp)
 
 @Composable
 internal fun EditorScreen(
@@ -100,13 +122,27 @@ internal fun EditorScreen(
     val showsQuickSaveBar = session.entry == PhotoEntry.SHARE || session.entry == PhotoEntry.AUTOMATIC
     var selected by rememberSaveable { mutableStateOf(EditorTool.BACKGROUND) }
     var fullscreen by rememberSaveable { mutableStateOf(false) }
+    var parametersExpanded by rememberSaveable { mutableStateOf(true) }
     val sceneLayer = if (liveGlass && liveGlassSupported) rememberGraphicsLayer() else null
     var sceneOrigin by remember { mutableStateOf(Offset.Zero) }
-    val panelShape = RoundedCornerShape(29.dp)
     val hapticFeedback = LocalHapticFeedback.current
+    val fontScale = LocalDensity.current.fontScale
+    val largeText = fontScale > 1.35f
     val editorInsets = WindowInsets.safeDrawing.union(
         WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)
     )
+    val quickSaveBarHeight = when {
+        !showsQuickSaveBar -> 0.dp
+        fontScale > 1.7f -> 100.dp
+        largeText -> 96.dp
+        else -> 52.dp
+    }
+    val navigationReserve = editorNavigationClearance + 4.dp
+    val collapsedPanelHeight = when {
+        fontScale > 1.7f -> 96.dp
+        largeText -> 78.dp
+        else -> 56.dp
+    }
 
     Box(modifier.fillMaxSize()) {
         Box(
@@ -116,12 +152,31 @@ internal fun EditorScreen(
         ) {
             GlassBackdrop(Modifier.matchParentSize())
             BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(editorInsets)) {
-                val twoColumns = maxWidth >= 620.dp && maxHeight < 580.dp
-                val quickSaveBarHeight = if (showsQuickSaveBar) 64.dp else 0.dp
-                val maxPanelHeight = (maxHeight - 66.dp - 96.dp - quickSaveBarHeight).coerceAtLeast(0.dp)
-                val panelHeight = (maxHeight * 0.37f)
-                    .coerceIn(174.dp, 306.dp)
-                    .coerceAtMost(maxPanelHeight)
+                val twoColumns = maxWidth >= 480.dp && maxWidth > maxHeight * 1.25f
+                val workspaceHeight = (maxHeight - EditorTopBarHeight - quickSaveBarHeight - navigationReserve)
+                    .coerceAtLeast(0.dp)
+                val portraitPanelRatio = if (showsQuickSaveBar) 0.38f else 0.43f
+                val portraitPanelMinimum = if (showsQuickSaveBar) 176.dp else 196.dp
+                val idealPortraitHeight = (workspaceHeight * portraitPanelRatio)
+                    .coerceAtLeast(portraitPanelMinimum)
+                    .coerceAtMost(300.dp)
+                val maxPortraitHeight = (workspaceHeight - 132.dp).coerceAtLeast(132.dp)
+                val portraitPanelHeight = minOf(idealPortraitHeight, maxPortraitHeight)
+                val maxControlWidth = (maxWidth - 280.dp).coerceAtLeast(236.dp)
+                val idealControlWidth = (maxWidth * 0.37f)
+                    .coerceAtLeast(268.dp)
+                    .coerceAtMost(356.dp)
+                val expandedControlWidth = minOf(idealControlWidth, maxControlWidth)
+                val panelHeight by animateDpAsState(
+                    targetValue = if (parametersExpanded) portraitPanelHeight else collapsedPanelHeight,
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
+                    label = "editorPanelHeight",
+                )
+                val controlWidth by animateDpAsState(
+                    targetValue = if (parametersExpanded) expandedControlWidth else 72.dp,
+                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
+                    label = "editorPanelWidth",
+                )
 
                 Column(Modifier.fillMaxSize()) {
                     EditorTopBar(session, model, onExport, onClose, onSettings)
@@ -130,34 +185,86 @@ internal fun EditorScreen(
                             entry = session.entry,
                             automaticSaved = session.automaticWasSaved,
                             enabled = session.photo != null && !session.loading,
-                            onSaveDefaultPng = onSaveDefaultPng
+                            onSaveDefaultPng = onSaveDefaultPng,
+                            modifier = Modifier.fillMaxWidth().height(quickSaveBarHeight),
                         )
                     }
                     if (twoColumns) {
-                        Row(Modifier.weight(1f).fillMaxWidth()) {
+                        Row(
+                            Modifier.weight(1f).fillMaxWidth().padding(bottom = navigationReserve),
+                        ) {
                             PreviewPane(
-                                session, model, { selected = EditorTool.CANVAS }, { selected = EditorTool.DEVICE },
-                                onReplacePhoto, { fullscreen = true },
-                                Modifier.weight(1f).fillMaxHeight().padding(bottom = editorNavigationClearance)
+                                session = session,
+                                model = model,
+                                onRatio = {
+                                    selected = EditorTool.CANVAS
+                                    parametersExpanded = true
+                                },
+                                onDevice = {
+                                    selected = EditorTool.DEVICE
+                                    parametersExpanded = true
+                                },
+                                onReplace = onReplacePhoto,
+                                onFullscreen = { fullscreen = true },
+                                modifier = Modifier.weight(1f).fillMaxHeight(),
                             )
                             EditorControls(
-                                selected, session, model, presets, onPickBackground, onPickFrame,
-                                Modifier.weight(1f).fillMaxHeight()
-                                    .padding(start = 2.dp, end = 12.dp, top = 4.dp)
-                                    .liquidGlass(panelShape, elevated = true)
+                                tool = selected,
+                                session = session,
+                                model = model,
+                                presets = presets,
+                                onPickBackground = onPickBackground,
+                                onPickFrame = onPickFrame,
+                                modifier = Modifier
+                                    .width(controlWidth)
+                                    .fillMaxHeight()
+                                    .padding(start = 4.dp, end = 10.dp, top = 4.dp, bottom = 2.dp)
+                                    .liquidGlass(
+                                        shape = EditorPanelShape,
+                                        tone = GlassTone.PANEL,
+                                        elevated = true,
+                                    ),
+                                expanded = parametersExpanded,
+                                onToggleExpanded = { parametersExpanded = !parametersExpanded },
+                                compactRail = !parametersExpanded,
                             )
                         }
                     } else {
                         PreviewPane(
-                            session, model, { selected = EditorTool.CANVAS }, { selected = EditorTool.DEVICE },
-                            onReplacePhoto, { fullscreen = true }, Modifier.weight(1f)
+                            session = session,
+                            model = model,
+                            onRatio = {
+                                selected = EditorTool.CANVAS
+                                parametersExpanded = true
+                            },
+                            onDevice = {
+                                selected = EditorTool.DEVICE
+                                parametersExpanded = true
+                            },
+                            onReplace = onReplacePhoto,
+                            onFullscreen = { fullscreen = true },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
                         )
                         EditorControls(
-                            selected, session, model, presets, onPickBackground, onPickFrame,
-                            Modifier.fillMaxWidth().height(panelHeight)
-                                .padding(horizontal = 11.dp)
-                                .liquidGlass(panelShape, elevated = true)
+                            tool = selected,
+                            session = session,
+                            model = model,
+                            presets = presets,
+                            onPickBackground = onPickBackground,
+                            onPickFrame = onPickFrame,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(panelHeight)
+                                .padding(horizontal = 10.dp)
+                                .liquidGlass(
+                                    shape = EditorPanelShape,
+                                    tone = GlassTone.PANEL,
+                                    elevated = true,
+                                ),
+                            expanded = parametersExpanded,
+                            onToggleExpanded = { parametersExpanded = !parametersExpanded },
                         )
+                        Spacer(Modifier.height(navigationReserve))
                     }
                 }
             }
@@ -175,8 +282,11 @@ internal fun EditorScreen(
                 selected = selected,
                 onSelect = {
                     model.finishEdit()
-                    if (it != selected) hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    if (it != selected) {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
                     selected = it
+                    parametersExpanded = true
                 },
                 label = EditorTool::label,
                 icon = { tool, ink, size -> ToolGlyph(tool, ink, size) },
@@ -201,28 +311,72 @@ private fun EditorTopBar(
     onClose: () -> Unit,
     onSettings: () -> Unit,
 ) {
-    Row(
-        Modifier.fillMaxWidth().height(66.dp).padding(horizontal = 11.dp, vertical = 5.dp)
-            .liquidGlass(RoundedCornerShape(29.dp), GlassTone.CLEAR, elevated = true)
-            .padding(horizontal = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    CompositionLocalProvider(
+        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
     ) {
-        EditorIconButton(EditorAction.BACK, "返回首页", onClose, Modifier.size(38.dp))
-        Text(
-            "编辑", modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis
-        )
-        EditorIconButton(EditorAction.UNDO, "撤销", model::undoEdit, Modifier.size(36.dp), enabled = session.canUndo)
-        EditorIconButton(EditorAction.REDO, "重做", model::redoEdit, Modifier.size(36.dp), enabled = session.canRedo)
-        EditorIconButton(EditorAction.RESET, "重置编辑", model::reset, Modifier.size(36.dp), enabled = session.photo != null)
-        GlassButton(
-            onClick = onExport, enabled = session.photo != null && !session.loading,
-            modifier = Modifier.height(42.dp),
-            contentPadding = PaddingValues(horizontal = 14.dp),
-        ) { Text("导出", fontWeight = FontWeight.SemiBold) }
-        SettingsActionButton(onClick = onSettings, compact = true)
+        BoxWithConstraints(
+            modifier = Modifier.fillMaxWidth().height(EditorTopBarHeight).padding(horizontal = 10.dp),
+        ) {
+            val fontScale = LocalDensity.current.fontScale
+            val compact = maxWidth < 366.dp || fontScale > 1.25f
+            val actionSize = if (compact) 40.dp else 42.dp
+            val exportHeight = if (compact) 44.dp else 46.dp
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp),
+            ) {
+                EditorIconButton(EditorAction.BACK, "返回首页", onClose, Modifier.size(actionSize))
+                if (compact) {
+                    Spacer(Modifier.weight(1f))
+                } else {
+                    Text(
+                        text = "编辑",
+                        modifier = Modifier.weight(1f).padding(start = 6.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                EditorIconButton(
+                    icon = EditorAction.UNDO,
+                    description = "撤销",
+                    onClick = model::undoEdit,
+                    modifier = Modifier.size(actionSize),
+                    enabled = session.canUndo,
+                )
+                EditorIconButton(
+                    icon = EditorAction.REDO,
+                    description = "重做",
+                    onClick = model::redoEdit,
+                    modifier = Modifier.size(actionSize),
+                    enabled = session.canRedo,
+                )
+                EditorIconButton(
+                    icon = EditorAction.RESET,
+                    description = "重置编辑",
+                    onClick = model::reset,
+                    modifier = Modifier.size(actionSize),
+                    enabled = session.photo != null,
+                )
+                GlassButton(
+                    onClick = onExport,
+                    enabled = session.photo != null && !session.loading,
+                    modifier = Modifier.height(exportHeight),
+                    contentPadding = PaddingValues(horizontal = if (compact) 12.dp else 18.dp),
+                ) {
+                    Text(
+                        text = "导出",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                    )
+                }
+                SettingsActionButton(onClick = onSettings, compact = true)
+            }
+        }
     }
 }
 
@@ -232,52 +386,62 @@ private fun QuickSaveBar(
     automaticSaved: Boolean,
     enabled: Boolean,
     onSaveDefaultPng: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
     val automatic = entry == PhotoEntry.AUTOMATIC
-    Row(
-        Modifier.fillMaxWidth().height(64.dp)
-            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
-            .liquidGlass(RoundedCornerShape(22.dp), GlassTone.SELECTED)
-            .padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
+    val fontScale = LocalDensity.current.fontScale
+    val largeText = fontScale > 1.35f
+    CompositionLocalProvider(
+        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                stringResource(R.string.share_source_label),
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSecondaryContainer.copy(alpha = 0.72f),
-                maxLines = 1
-            )
-            Text(
-                when {
-                    automatic && automaticSaved -> "截图自动加壳 · 成品已保存"
-                    automatic -> "加壳预览尚未保存"
-                    else -> stringResource(R.string.share_source_screenshot_to_frame)
-                },
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onSecondaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        GlassButton(
-            onClick = onSaveDefaultPng,
-            enabled = enabled,
-            shape = RoundedCornerShape(50),
-            contentPadding = PaddingValues(horizontal = 14.dp)
+        Row(
+            modifier = modifier
+                .padding(start = 12.dp, end = 12.dp, bottom = 4.dp)
+                .glassRowSurface(QuickActionShape, selected = true)
+                .padding(start = 14.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                when {
-                    automatic && !automaticSaved -> "保存成品"
-                    automatic -> "另存 PNG"
-                    else -> stringResource(R.string.share_quick_save_default_png)
-                },
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = stringResource(R.string.share_source_label),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.primary.copy(alpha = 0.86f),
+                    maxLines = 1,
+                )
+                Text(
+                    text = when {
+                        automatic && automaticSaved -> "截图自动加壳 · 成品已保存"
+                        automatic -> "加壳预览尚未保存"
+                        else -> stringResource(R.string.share_source_screenshot_to_frame)
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onSurface,
+                    maxLines = if (largeText && fontScale <= 1.7f) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            GlassButton(
+                onClick = onSaveDefaultPng,
+                enabled = enabled,
+                modifier = Modifier.height(if (largeText) 52.dp else 42.dp),
+                shape = CircleShape,
+                tone = GlassTone.SELECTED,
+                contentPadding = PaddingValues(horizontal = 12.dp),
+            ) {
+                Text(
+                    text = when {
+                        automatic && !automaticSaved -> "保存成品"
+                        automatic -> "另存 PNG"
+                        else -> stringResource(R.string.share_quick_save_default_png)
+                    },
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }
@@ -290,122 +454,238 @@ private fun PreviewPane(
     onDevice: () -> Unit,
     onReplace: () -> Unit,
     onFullscreen: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
 ) {
     val photo = session.photo
     val images = session.images
+    val colors = MaterialTheme.colorScheme
     val ratio = session.edit.canvasAspect(photo?.width ?: 4, photo?.height ?: 5)
+    val fontScale = LocalDensity.current.fontScale
+    val largeText = fontScale > 1.35f
     var transforming by remember { mutableStateOf(false) }
-    Column(modifier.fillMaxWidth().padding(horizontal = 17.dp)) {
-        BoxWithConstraints(
-            Modifier.weight(1f).fillMaxWidth().padding(top = 5.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            val width = minOf(maxWidth - 6.dp, (maxHeight - 6.dp) * ratio).coerceAtLeast(1.dp)
-            val frame = Modifier.size(width + 6.dp, width / ratio + 6.dp)
-                .liquidGlass(RoundedCornerShape(25.dp), GlassTone.CLEAR, elevated = true)
-                .padding(3.dp)
-                .clip(RoundedCornerShape(22.dp))
-            if (images == null) {
+    var comparingOriginal by remember { mutableStateOf(false) }
+    LaunchedEffect(photo, session.index) { comparingOriginal = false }
+
+    CompositionLocalProvider(
+        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
+    ) {
+        Column(modifier.fillMaxWidth().padding(horizontal = 14.dp)) {
+            BoxWithConstraints(
+                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                val artworkWidth = minOf(maxWidth, maxHeight * ratio).coerceAtLeast(1.dp)
+                val artworkHeight = artworkWidth / ratio
+                val previewLabel = if (comparingOriginal) "原图预览" else "实时预览，长按查看原图"
                 Box(
-                    frame,
-                    contentAlignment = Alignment.Center
+                    modifier = Modifier
+                        .size(artworkWidth, artworkHeight)
+                        .clip(ArtworkFrameShape)
+                        .background(colors.surfaceContainerLow)
+                        .semantics { contentDescription = previewLabel },
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (session.loading) {
-                        CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 3.dp)
+                    if (images == null) {
+                        if (session.loading) {
+                            CircularProgressIndicator(Modifier.size(30.dp), strokeWidth = 3.dp)
+                        } else {
+                            GlassButton(onClick = onReplace, tone = GlassTone.SELECTED) {
+                                Text("重新选择图片")
+                            }
+                        }
                     } else {
-                        GlassButton(onClick = onReplace, tone = GlassTone.CLEAR) { Text("重新选择图片") }
-                    }
-                }
-            } else {
-                FrameCanvas(
-                    state = session.edit, images = images,
-                    modifier = frame.semantics { contentDescription = "实时预览" }.editGestures(
-                        onTransform = { dx, dy, zoom, rotation ->
-                            transforming = true
-                            model.edit(continuous = true) {
-                                it.copy(
-                                    offsetX = (it.offsetX + dx).coerceIn(-0.85f, 0.85f),
-                                    offsetY = (it.offsetY + dy).coerceIn(-0.85f, 0.85f),
-                                    scale = (it.scale * zoom).coerceIn(0.35f, 2.5f),
-                                    rotation = ((it.rotation + rotation + 540f) % 360f) - 180f
+                        Box(
+                            Modifier.matchParentSize().editorCanvasGestures(
+                                onTransform = { dx, dy, zoom, rotation ->
+                                    transforming = true
+                                    model.edit(continuous = true) {
+                                        it.copy(
+                                            offsetX = (it.offsetX + dx).coerceIn(-0.85f, 0.85f),
+                                            offsetY = (it.offsetY + dy).coerceIn(-0.85f, 0.85f),
+                                            scale = (it.scale * zoom).coerceIn(0.35f, 2.5f),
+                                            rotation = ((it.rotation + rotation + 540f) % 360f) - 180f,
+                                        )
+                                    }
+                                },
+                                onFinish = {
+                                    if (transforming) {
+                                        model.edit(continuous = true) {
+                                            it.copy(
+                                                offsetX = if (abs(it.offsetX) < 0.013f) 0f else it.offsetX,
+                                                offsetY = if (abs(it.offsetY) < 0.013f) 0f else it.offsetY,
+                                            )
+                                        }
+                                        model.finishEdit()
+                                    }
+                                    transforming = false
+                                },
+                                onDoubleTap = {
+                                    model.edit {
+                                        it.copy(
+                                            offsetX = 0f,
+                                            offsetY = 0f,
+                                            scale = 1f,
+                                            rotation = 0f,
+                                            tiltX = 0f,
+                                            tiltY = 0f,
+                                        )
+                                    }
+                                },
+                                onCompareChange = { comparingOriginal = it },
+                            )
+                        ) {
+                            if (comparingOriginal) {
+                                OriginalPreview(images, Modifier.matchParentSize())
+                            } else {
+                                FrameCanvas(
+                                    state = session.edit,
+                                    images = images,
+                                    modifier = Modifier.matchParentSize(),
+                                    guides = transforming,
                                 )
                             }
-                        },
-                        onFinish = {
-                            if (transforming) {
-                                model.edit(continuous = true) {
-                                    it.copy(
-                                        offsetX = if (abs(it.offsetX) < 0.013f) 0f else it.offsetX,
-                                        offsetY = if (abs(it.offsetY) < 0.013f) 0f else it.offsetY
-                                    )
-                                }
-                                model.finishEdit()
-                            }
-                            transforming = false
-                        },
-                        onDoubleTap = {
-                            model.edit {
-                                it.copy(offsetX = 0f, offsetY = 0f, scale = 1f, rotation = 0f, tiltX = 0f, tiltY = 0f)
-                            }
                         }
-                    ),
-                    guides = transforming
-                )
-            }
-        }
-        Row(
-            Modifier.fillMaxWidth().height(53.dp).padding(top = 4.dp, bottom = 5.dp)
-                .liquidGlass(RoundedCornerShape(24.dp), GlassTone.CLEAR).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            GlassButton(
-                onClick = onRatio, modifier = Modifier.height(35.dp), tone = GlassTone.CLEAR,
-                contentPadding = PaddingValues(horizontal = 9.dp),
-            ) {
-                Text(session.edit.ratio.label, style = MaterialTheme.typography.labelLarge)
-                ActionGlyph(EditorAction.DOWN, MaterialTheme.colorScheme.primary, Modifier.size(15.dp))
-            }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                if (session.uris.size > 1) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        EditorIconButton(
-                            EditorAction.PREVIOUS, "上一张", { model.selectPhoto(session.index - 1) },
-                            Modifier.size(42.dp), enabled = session.index > 0
-                        )
-                        Text(
-                            (session.index + 1).toString() + " / " + session.uris.size,
-                            style = MaterialTheme.typography.labelMedium
-                        )
-                        EditorIconButton(
-                            EditorAction.NEXT, "下一张", { model.selectPhoto(session.index + 1) },
-                            Modifier.size(42.dp), enabled = session.index < session.uris.lastIndex
-                        )
                     }
-                } else if (photo != null) {
-                    val basis = session.matchedFrame?.takeIf { it.template == session.edit.template }?.basis
-                    GlassButton(
-                        onClick = onDevice, modifier = Modifier.height(35.dp), tone = GlassTone.CLEAR,
-                        contentPadding = PaddingValues(horizontal = 9.dp),
+                    androidx.compose.animation.AnimatedVisibility(
+                        visible = comparingOriginal,
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp),
+                        enter = fadeIn(tween(120)),
+                        exit = fadeOut(tween(120)),
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                session.edit.template.label,
-                                style = MaterialTheme.typography.labelLarge,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            )
-                            basis?.label?.let { label ->
-                                Text(label, style = MaterialTheme.typography.labelSmall, maxLines = 1)
-                            }
-                        }
+                        Text(
+                            text = "原图 · 松开恢复",
+                            modifier = Modifier
+                                .glassRowSurface(CircleShape, selected = true)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                        )
                     }
                 }
             }
-            EditorIconButton(EditorAction.IMAGE, "更换图片", onReplace, modifier = Modifier.size(36.dp))
-            EditorIconButton(EditorAction.EXPAND, "全屏预览", onFullscreen, Modifier.size(36.dp), enabled = photo != null)
+
+            val toolHeight = when {
+                fontScale > 1.7f -> 78.dp
+                largeText -> 60.dp
+                else -> 44.dp
+            }
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .heightIn(min = toolHeight + 8.dp)
+                    .glassInsetSurface(PreviewToolbarShape),
+            ) {
+                val dense = maxWidth < 308.dp || largeText
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(if (dense) 1.dp else 3.dp),
+                ) {
+                    GlassButton(
+                        onClick = onRatio,
+                        modifier = Modifier.height(toolHeight),
+                        tone = GlassTone.CLEAR,
+                        contentPadding = PaddingValues(horizontal = if (dense) 7.dp else 10.dp),
+                    ) {
+                        Text(session.edit.ratio.label, style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                        Spacer(Modifier.width(4.dp))
+                        ActionGlyph(EditorAction.DOWN, colors.primary, Modifier.size(15.dp))
+                    }
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        if (session.uris.size > 1) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(if (dense) 0.dp else 2.dp),
+                            ) {
+                                EditorIconButton(
+                                    EditorAction.PREVIOUS,
+                                    "上一张",
+                                    { model.selectPhoto(session.index - 1) },
+                                    Modifier.size(44.dp),
+                                    enabled = session.index > 0,
+                                )
+                                Text(
+                                    text = (session.index + 1).toString() + " / " + session.uris.size,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                                EditorIconButton(
+                                    EditorAction.NEXT,
+                                    "下一张",
+                                    { model.selectPhoto(session.index + 1) },
+                                    Modifier.size(44.dp),
+                                    enabled = session.index < session.uris.lastIndex,
+                                )
+                            }
+                        } else if (photo != null) {
+                            val basis = session.matchedFrame
+                                ?.takeIf { it.template == session.edit.template }
+                                ?.basis
+                            GlassButton(
+                                onClick = onDevice,
+                                modifier = Modifier.height(toolHeight),
+                                tone = GlassTone.CLEAR,
+                                contentPadding = PaddingValues(horizontal = 9.dp),
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        session.edit.template.label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    basis?.label?.let { label ->
+                                        Text(
+                                            label,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!dense || session.uris.size == 1) {
+                        EditorIconButton(EditorAction.IMAGE, "更换图片", onReplace, Modifier.size(44.dp))
+                    }
+                    EditorIconButton(
+                        EditorAction.EXPAND,
+                        "全屏预览",
+                        onFullscreen,
+                        Modifier.size(44.dp),
+                        enabled = photo != null,
+                    )
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun OriginalPreview(images: RenderInput, modifier: Modifier = Modifier) {
+    val source = images.source
+    val image = remember(source) { source.asImageBitmap() }
+    val canvasColor = MaterialTheme.colorScheme.surfaceContainerLowest
+    Canvas(modifier) {
+        drawRect(canvasColor)
+        if (source.width <= 0 || source.height <= 0) return@Canvas
+        val fit = minOf(size.width / source.width, size.height / source.height)
+        val drawWidth = (source.width * fit).roundToInt().coerceAtLeast(1)
+        val drawHeight = (source.height * fit).roundToInt().coerceAtLeast(1)
+        val left = ((size.width - drawWidth) / 2f).roundToInt()
+        val top = ((size.height - drawHeight) / 2f).roundToInt()
+        drawImage(
+            image = image,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(source.width, source.height),
+            dstOffset = IntOffset(left, top),
+            dstSize = IntSize(drawWidth, drawHeight),
+            filterQuality = FilterQuality.Medium,
+        )
     }
 }
 
@@ -447,17 +727,22 @@ internal fun FrameCanvas(
 private fun FullScreenPreview(session: EditSession, onClose: () -> Unit) {
     val images = session.images ?: return
     val photo = session.photo ?: return
+    val colors = MaterialTheme.colorScheme
     val ratio = session.edit.canvasAspect(photo.width, photo.height)
     val transitionState = remember { MutableTransitionState(false) }
     var closing by remember { mutableStateOf(false) }
+    var comparingOriginal by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val latestOnClose by rememberUpdatedState(onClose)
+    val largeText = LocalDensity.current.fontScale > 1.35f
+    val lightBars = colors.background.luminance() > 0.45f
     LaunchedEffect(Unit) {
         transitionState.targetState = true
     }
     val closePreview = {
         if (!closing) {
             closing = true
+            comparingOriginal = false
             transitionState.targetState = false
             scope.launch {
                 snapshotFlow {
@@ -471,48 +756,108 @@ private fun FullScreenPreview(session: EditSession, onClose: () -> Unit) {
         onDismissRequest = closePreview,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        FrameShotDialogSystemBars(lightBars = false)
+        frameShotDialogSystemBars(lightBars = lightBars)
         val previewInsets = WindowInsets.safeDrawing.union(
             WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)
         )
-        FrameShotTheme(UserSettings(theme = ThemeMode.DARK)) {
-            Box(Modifier.fillMaxSize()) {
-                GlassBackdrop(Modifier.matchParentSize())
-                BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(previewInsets)) {
-                    AnimatedVisibility(
-                        visibleState = transitionState,
-                        modifier = Modifier.fillMaxSize(),
-                        enter = fadeIn(tween(200)) + scaleIn(
-                            initialScale = 0.92f,
-                            animationSpec = spring(
-                                dampingRatio = 0.76f,
-                                stiffness = 340f,
+        Box(Modifier.fillMaxSize()) {
+            GlassBackdrop(Modifier.matchParentSize())
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(previewInsets)) {
+                val compact = maxHeight < 430.dp
+                AnimatedVisibility(
+                    visibleState = transitionState,
+                    modifier = Modifier.fillMaxSize(),
+                    enter = fadeIn(tween(200)) + scaleIn(
+                        initialScale = 0.96f,
+                        animationSpec = spring(
+                            dampingRatio = 0.76f,
+                            stiffness = 340f,
+                        ),
+                    ),
+                    exit = fadeOut(tween(150)) + scaleOut(
+                        targetScale = 0.96f,
+                        animationSpec = tween(150),
+                    ),
+                ) {
+                    Box(Modifier.fillMaxSize()) {
+                        BoxWithConstraints(
+                            Modifier.fillMaxSize().padding(
+                                start = 12.dp,
+                                top = if (compact) 56.dp else 64.dp,
+                                end = 12.dp,
+                                bottom = 12.dp,
                             ),
-                        ),
-                        exit = fadeOut(tween(150)) + scaleOut(
-                            targetScale = 0.94f,
-                            animationSpec = tween(150),
-                        ),
-                    ) {
-                        Box(Modifier.fillMaxSize()) {
-                            BoxWithConstraints(
-                                Modifier.fillMaxSize()
-                                    .padding(start = 12.dp, top = 60.dp, end = 12.dp, bottom = 16.dp),
-                                contentAlignment = Alignment.Center,
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val artworkWidth = minOf(maxWidth, maxHeight * ratio).coerceAtLeast(1.dp)
+                            val artworkHeight = artworkWidth / ratio
+                            val frameShape = if (compact) CompactArtworkFrameShape else ArtworkFrameShape
+                            val previewLabel = if (comparingOriginal) "原图预览" else "全屏预览，长按查看原图"
+                            Box(
+                                modifier = Modifier
+                                    .size(artworkWidth, artworkHeight)
+                                    .clip(frameShape)
+                                    .background(colors.surfaceContainerLow)
+                                    .semantics { contentDescription = previewLabel },
                             ) {
-                                val width = minOf(maxWidth - 6.dp, (maxHeight - 6.dp) * ratio).coerceAtLeast(1.dp)
-                                FrameCanvas(
-                                    session.edit, images, Modifier.size(width + 6.dp, width / ratio + 6.dp)
-                                        .liquidGlass(RoundedCornerShape(20.dp), elevated = true).padding(3.dp)
-                                        .clip(RoundedCornerShape(17.dp)),
-                                )
+                                Box(
+                                    Modifier.matchParentSize().editorCanvasGestures(
+                                        onTransform = null,
+                                        onFinish = null,
+                                        onDoubleTap = null,
+                                        onCompareChange = { comparingOriginal = it },
+                                    )
+                                ) {
+                                    if (comparingOriginal) {
+                                        OriginalPreview(images, Modifier.matchParentSize())
+                                    } else {
+                                        FrameCanvas(
+                                            state = session.edit,
+                                            images = images,
+                                            modifier = Modifier.matchParentSize(),
+                                        )
+                                    }
+                                }
+                                AnimatedVisibility(
+                                    visible = comparingOriginal,
+                                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 12.dp),
+                                    enter = fadeIn(tween(120)),
+                                    exit = fadeOut(tween(120)),
+                                ) {
+                                    Text(
+                                        text = "原图 · 松开恢复",
+                                        modifier = Modifier
+                                            .glassRowSurface(CircleShape, selected = true)
+                                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.primary,
+                                    )
+                                }
                             }
-                            GlassIconButton(
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            EditorIconButton(
+                                icon = EditorAction.CLOSE,
+                                description = "关闭全屏预览",
                                 onClick = closePreview,
-                                modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(48.dp)
-                                    .semantics { contentDescription = "关闭全屏预览" },
-                            ) {
-                                ActionGlyph(EditorAction.CLOSE, Color.White, Modifier.size(22.dp))
+                                modifier = Modifier.size(44.dp),
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (!compact && !largeText) {
+                                Text(
+                                    text = "长按画布看原图",
+                                    modifier = Modifier
+                                        .glassInsetSurface(CircleShape)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
                             }
                         }
                     }
@@ -523,44 +868,136 @@ private fun FullScreenPreview(session: EditSession, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Modifier.editGestures(
-    onTransform: (Float, Float, Float, Float) -> Unit,
-    onFinish: () -> Unit,
-    onDoubleTap: () -> Unit
+private fun Modifier.editorCanvasGestures(
+    onTransform: ((Float, Float, Float, Float) -> Unit)?,
+    onFinish: (() -> Unit)?,
+    onDoubleTap: (() -> Unit)?,
+    onCompareChange: (Boolean) -> Unit,
 ): Modifier {
-    val change by rememberUpdatedState(onTransform)
+    val transform by rememberUpdatedState(onTransform)
     val finish by rememberUpdatedState(onFinish)
     val doubleTap by rememberUpdatedState(onDoubleTap)
-    return pointerInput(Unit) { detectTapGestures(onDoubleTap = { doubleTap() }) }
-        .pointerInput(Unit) {
-            awaitEachGesture {
-                awaitFirstDown(requireUnconsumed = false)
+    val compareChange by rememberUpdatedState(onCompareChange)
+    return pointerInput(Unit) {
+        var previousTapTime = Long.MIN_VALUE
+        var previousTapPosition = Offset.Unspecified
+        awaitPointerEventScope {
+            while (true) {
+                val firstDown = awaitFirstDown(requireUnconsumed = false)
+                val canvasSize = size
+                val gestureStart = firstDown.uptimeMillis
+                val longPressDeadline = gestureStart + viewConfiguration.longPressTimeoutMillis
+                val slop = viewConfiguration.touchSlop
+                val secondTapCandidate = previousTapTime != Long.MIN_VALUE &&
+                    gestureStart - previousTapTime <= viewConfiguration.doubleTapTimeoutMillis &&
+                    (firstDown.position - previousTapPosition).getDistance() <= slop * 2f
                 var totalPan = Offset.Zero
                 var started = false
+                var comparing = false
+                var canLongPress = true
+                var pointerMoved = false
+
+                fun beginCompare() {
+                    comparing = true
+                    canLongPress = false
+                    previousTapTime = Long.MIN_VALUE
+                    compareChange(true)
+                }
+
                 try {
-                    do {
-                        val event = awaitPointerEvent()
-                        if (event.changes.any { it.isConsumed }) break
+                    while (true) {
+                        val event = if (canLongPress && !started && !comparing) {
+                            val remaining = longPressDeadline - SystemClock.uptimeMillis()
+                            if (remaining <= 0L) {
+                                beginCompare()
+                                null
+                            } else {
+                                withTimeoutOrNull(remaining) {
+                                    awaitPointerEvent()
+                                } ?: run {
+                                    beginCompare()
+                                    null
+                                }
+                            }
+                        } else {
+                            awaitPointerEvent()
+                        }
+                        if (event == null) continue
+
+                        val pressedCount = event.changes.count { it.pressed }
+                        val multiTouch = event.changes.count { it.pressed && it.previousPressed } >= 2
                         val pan = event.calculatePan()
                         val zoom = event.calculateZoom()
                         val turn = event.calculateRotation()
-                        val multiTouch = event.changes.count { it.pressed && it.previousPressed } >= 2
-                        totalPan += pan
-                        val crossedSlop = totalPan.getDistance() > viewConfiguration.touchSlop
-                        if (started || crossedSlop || (multiTouch && (zoom != 1f || turn != 0f))) {
-                            started = true
-                            change(
-                                pan.x / size.width.coerceAtLeast(1),
-                                pan.y / size.height.coerceAtLeast(1), zoom, turn
-                            )
-                            event.changes.filter { it.position != it.previousPosition }.forEach { it.consume() }
+
+                        if (pressedCount >= 2) {
+                            canLongPress = false
                         }
-                    } while (event.changes.any { it.pressed })
+                        totalPan += pan
+                        if (totalPan.getDistance() > slop) {
+                            pointerMoved = true
+                            if (!comparing) canLongPress = false
+                        }
+
+                        if (comparing) {
+                            if (pressedCount >= 2 || pointerMoved) {
+                                comparing = false
+                                compareChange(false)
+                                if (transform != null) started = true else pointerMoved = true
+                            } else {
+                                event.changes.forEach { if (it.pressed) it.consume() }
+                            }
+                        }
+
+                        if (!comparing && !started && transform != null) {
+                            val shouldTransform = pointerMoved || (multiTouch &&
+                                (abs(zoom - 1f) > 0.001f || abs(turn) > 0.001f))
+                            if (shouldTransform) {
+                                started = true
+                                previousTapTime = Long.MIN_VALUE
+                            }
+                        }
+
+                        if (started) {
+                            transform?.invoke(
+                                pan.x / canvasSize.width.coerceAtLeast(1),
+                                pan.y / canvasSize.height.coerceAtLeast(1),
+                                zoom,
+                                turn,
+                            )
+                            event.changes
+                                .filter { it.position != it.previousPosition }
+                                .forEach { it.consume() }
+                        } else if (!comparing && transform == null && pointerMoved) {
+                            event.changes
+                                .filter { it.position != it.previousPosition }
+                                .forEach { it.consume() }
+                        }
+
+                        if (pressedCount == 0) {
+                            if (!started && !comparing && !pointerMoved && !multiTouch && canLongPress) {
+                                if (doubleTap != null) {
+                                    if (secondTapCandidate) {
+                                        doubleTap?.invoke()
+                                        previousTapTime = Long.MIN_VALUE
+                                    } else {
+                                        previousTapTime = SystemClock.uptimeMillis()
+                                        previousTapPosition = firstDown.position
+                                    }
+                                }
+                            } else if (!started) {
+                                previousTapTime = Long.MIN_VALUE
+                            }
+                            break
+                        }
+                    }
                 } finally {
-                    if (started) finish()
+                    if (comparing) compareChange(false)
+                    if (started) finish?.invoke()
                 }
             }
         }
+    }
 }
 
 internal enum class EditorAction { BACK, UNDO, REDO, RESET, IMAGE, EXPAND, DOWN, PREVIOUS, NEXT, CLOSE, PLUS, MORE }
@@ -571,14 +1008,29 @@ internal fun EditorIconButton(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
 ) {
-    GlassIconButton(
-        onClick = onClick, enabled = enabled,
-        modifier = modifier.semantics { contentDescription = description }
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    val haptics = LocalHapticFeedback.current
+    val ink = colors.onSurface
+    Box(
+        modifier = modifier
+            .alpha(if (enabled) 1f else 0.36f)
+            .tonalIconWell(CircleShape)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+            ) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .semantics { contentDescription = description },
+        contentAlignment = Alignment.Center,
     ) {
-        val ink = MaterialTheme.colorScheme.onSurface
-        ActionGlyph(icon, if (enabled) ink else ink.copy(alpha = 0.28f), Modifier.size(21.dp))
+        ActionGlyph(icon, if (enabled) ink else ink.copy(alpha = 0.4f), Modifier.size(20.dp))
     }
 }
 

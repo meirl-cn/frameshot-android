@@ -47,10 +47,7 @@ internal fun BackgroundTaskLockGuideDialog(onDismiss: () -> Unit) {
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tone = GlassTone.CLEAR,
-                    ),
+                    .tonalIconWell(RoundedCornerShape(16.dp), accent = true),
                 contentAlignment = Alignment.Center,
             ) {
                 TaskLockGlyph(
@@ -108,10 +105,7 @@ internal fun BackgroundTaskLockGuideDialog(onDismiss: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(
-                    shape = RoundedCornerShape(18.dp),
-                    tone = GlassTone.CLEAR,
-                )
+                .glassInsetSurface(RoundedCornerShape(18.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             Text(
@@ -153,10 +147,7 @@ private fun LockGuideStep(
         Box(
             modifier = Modifier
                 .size(24.dp)
-                .liquidGlass(
-                    shape = CircleShape,
-                    tone = GlassTone.CLEAR,
-                ),
+                .tonalIconWell(CircleShape, accent = true),
             contentAlignment = Alignment.Center,
         ) {
             Text(

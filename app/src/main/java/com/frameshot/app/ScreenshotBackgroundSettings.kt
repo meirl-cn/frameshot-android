@@ -11,12 +11,14 @@ import android.widget.Toast
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
@@ -24,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -124,23 +128,27 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
         AutoScreenshotMonitor.refresh(appContext)
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(24.dp),
-                tone = GlassTone.PANEL,
-            )
-            .padding(6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    CompositionLocalProvider(
+        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
     ) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .liquidGlass(
+                    shape = RoundedCornerShape(28.dp),
+                    tone = GlassTone.PANEL,
+                    elevated = true,
+                )
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
         BackgroundSettingRow(
             title = "截图悬浮预览",
             description = "在屏幕左下角预览、保存、编辑或删除加壳结果",
             modifier = Modifier
-                .liquidGlass(
+                .glassRowSurface(
                     shape = rowShape,
-                    tone = if (overlayAllowed) GlassTone.SELECTED else GlassTone.CLEAR,
+                    selected = overlayAllowed,
                     interactionSource = overlayInteraction,
                 )
                 .clickable(
@@ -156,9 +164,9 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
             title = "开机启动",
             description = "已开启自动加壳时，开机解锁后恢复监听",
             modifier = Modifier
-                .liquidGlass(
+                .glassRowSurface(
                     shape = rowShape,
-                    tone = if (startOnBoot) GlassTone.SELECTED else GlassTone.CLEAR,
+                    selected = startOnBoot,
                     interactionSource = startOnBootInteraction,
                 )
                 .toggleable(
@@ -176,9 +184,8 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
             title = "后台运行加锁",
             description = "在多任务界面锁定壳图，清理后台时保留截图监听",
             modifier = Modifier
-                .liquidGlass(
+                .glassRowSurface(
                     shape = rowShape,
-                    tone = GlassTone.CLEAR,
                     interactionSource = lockGuideInteraction,
                 )
                 .clickable(
@@ -194,9 +201,9 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
             title = "忽略电池优化",
             description = "在系统电池设置中允许壳图持续在后台运行",
             modifier = Modifier
-                .liquidGlass(
+                .glassRowSurface(
                     shape = rowShape,
-                    tone = if (ignoresBattery) GlassTone.SELECTED else GlassTone.CLEAR,
+                    selected = ignoresBattery,
                     interactionSource = batteryInteraction,
                 )
                 .clickable(
@@ -212,9 +219,9 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
             title = "在最近任务列表中隐藏",
             description = "隐藏任务卡片，仍可从桌面图标打开壳图",
             modifier = Modifier
-                .liquidGlass(
+                .glassRowSurface(
                     shape = rowShape,
-                    tone = if (hideFromRecents) GlassTone.SELECTED else GlassTone.CLEAR,
+                    selected = hideFromRecents,
                     interactionSource = hideFromRecentsInteraction,
                 )
                 .toggleable(
@@ -233,9 +240,8 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
             title = "厂商自启动与后台限制",
             description = "按机型开启自启动、后台高耗电和无限制策略",
             modifier = Modifier
-                .liquidGlass(
+                .glassRowSurface(
                     shape = rowShape,
-                    tone = GlassTone.CLEAR,
                     interactionSource = vendorGuideInteraction,
                 )
                 .clickable(
@@ -264,6 +270,7 @@ internal fun ScreenshotBackgroundSettings(modifier: Modifier = Modifier) {
                 diagnosticNotice = "已清空最近候选识别记录"
             },
         )
+        }
     }
     if (showLockGuide) {
         BackgroundTaskLockGuideDialog(onDismiss = { showLockGuide = false })
@@ -299,10 +306,7 @@ private fun ScreenshotDiagnosticsPanel(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(20.dp),
-                tone = GlassTone.CLEAR,
-            )
+            .glassInsetSurface(RoundedCornerShape(20.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -362,7 +366,7 @@ private fun ScreenshotDiagnosticsPanel(
                 enabled = health.enabled && health.hasReadPermission && !health.serviceStarting,
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp),
+                    .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp),
                 tone = GlassTone.ACCENT,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
@@ -371,7 +375,7 @@ private fun ScreenshotDiagnosticsPanel(
                     text = "立即重新扫描",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
             GlassButton(
@@ -379,7 +383,7 @@ private fun ScreenshotDiagnosticsPanel(
                 enabled = diagnostics.entries.isNotEmpty() || diagnostics.lastScanAtMillis > 0L,
                 modifier = Modifier
                     .weight(1f)
-                    .height(46.dp),
+                    .heightIn(min = 48.dp),
                 shape = RoundedCornerShape(14.dp),
                 tone = GlassTone.CLEAR,
                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
@@ -388,7 +392,7 @@ private fun ScreenshotDiagnosticsPanel(
                     text = "清空诊断记录",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
+                    maxLines = 2,
                 )
             }
         }
@@ -503,11 +507,7 @@ private fun VendorGuideEntry(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(14.dp),
-                tone = GlassTone.CLEAR,
-            )
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 2.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Text(
@@ -531,14 +531,14 @@ internal fun BackgroundSettingRow(
     modifier: Modifier,
     trailing: @Composable () -> Unit,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(modifier)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
+    val stacked = LocalDensity.current.fontScale > 1.35f
+    if (stacked) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(modifier)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+        ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
@@ -551,9 +551,36 @@ internal fun BackgroundSettingRow(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Spacer(modifier = Modifier.height(9.dp))
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                trailing()
+            }
         }
-        Spacer(modifier = Modifier.width(12.dp))
-        trailing()
+    } else {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(modifier)
+                .padding(horizontal = 14.dp, vertical = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            trailing()
+        }
     }
 }
 

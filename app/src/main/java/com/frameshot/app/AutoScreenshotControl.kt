@@ -8,6 +8,7 @@ import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
@@ -22,10 +23,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +37,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -48,6 +52,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -62,6 +67,7 @@ internal fun AutoScreenshotControl(
     modifier: Modifier = Modifier,
     offerOverlayPermission: Boolean = true,
     showWorkflowSettings: Boolean = false,
+    compact: Boolean = false,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -240,19 +246,29 @@ internal fun AutoScreenshotControl(
         null
     }
     val shouldOfferSettings = showSettingsAction || (enabled && !photoAvailable)
-    val monitorMessage = monitorState.message?.takeIf { it.isNotBlank() && permissionWarning == null }
+    val monitorMessage = monitorState.message
+        ?.takeIf { it.isNotBlank() && permissionWarning == null }
+        ?.takeUnless { compact && it == saveMode.waitingMessage() }
     val interaction = remember { MutableInteractionSource() }
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = RoundedCornerShape(if (compact) 22.dp else 24.dp)
+    val cardTone = when {
+        enabled -> GlassTone.SELECTED
+        compact -> GlassTone.CLEAR
+        else -> GlassTone.PANEL
+    }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = cardShape,
-                tone = if (enabled) GlassTone.SELECTED else GlassTone.PANEL,
-                interactionSource = interaction,
-            ),
+    CompositionLocalProvider(
+        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
     ) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .liquidGlass(
+                    shape = cardShape,
+                    tone = cardTone,
+                    interactionSource = interaction,
+                ),
+        ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -263,24 +279,29 @@ internal fun AutoScreenshotControl(
                     role = Role.Switch,
                     onValueChange = setMonitoring,
                 )
-                .padding(16.dp),
+                .padding(if (compact) 13.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(46.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(15.dp),
-                        tone = if (enabled) GlassTone.ACCENT else GlassTone.CLEAR,
+                    .size(if (compact) 38.dp else 46.dp)
+                    .clip(if (compact) CircleShape else RoundedCornerShape(15.dp))
+                    .background(
+                        if (enabled) {
+                            colors.primary.copy(alpha = 0.94f)
+                        } else {
+                            colors.primary.copy(alpha = 0.11f)
+                        },
+                        if (compact) CircleShape else RoundedCornerShape(15.dp),
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 AutoCaptureGlyph(
                     tint = if (enabled) colors.onPrimary else colors.primary,
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(if (compact) 20.dp else 24.dp),
                 )
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(if (compact) 11.dp else 14.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "截图自动加壳",
@@ -290,16 +311,28 @@ internal fun AutoScreenshotControl(
                 )
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
-                    text = when (saveMode) {
-                        AutoScreenshotMode.AUTO_SAVE ->
-                            "自动保存流程：新截图自动加壳并写入相册，可在左下角小窗查看、编辑或删除成品。"
-                        AutoScreenshotMode.PREVIEW_FIRST ->
-                            "预览优先流程：新截图只生成待确认预览，不写入相册；暂时无法显示时会保留草稿，解锁或点通知后继续处理。"
+                    text = if (compact) {
+                        when (saveMode) {
+                            AutoScreenshotMode.AUTO_SAVE -> "自动保存"
+                            AutoScreenshotMode.PREVIEW_FIRST -> "预览优先"
+                        }
+                    } else {
+                        when (saveMode) {
+                            AutoScreenshotMode.AUTO_SAVE ->
+                                "截图后自动加壳并保存到相册，可在小窗查看、编辑或删除成品。"
+                            AutoScreenshotMode.PREVIEW_FIRST ->
+                                "截图后先在小窗预览，确认后再保存。小窗暂时无法显示时会保留草稿，解锁或点通知后可继续处理。"
+                        }
                     },
-                    style = MaterialTheme.typography.bodySmall,
+                    style = if (compact) {
+                        MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp, lineHeight = 18.sp)
+                    } else {
+                        MaterialTheme.typography.bodySmall
+                    },
                     color = colors.onSurfaceVariant,
+                    maxLines = if (compact) 3 else Int.MAX_VALUE,
                 )
-                if (enabled) {
+                if (enabled && !compact) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -325,10 +358,7 @@ internal fun AutoScreenshotControl(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(20.dp),
-                        tone = GlassTone.CLEAR,
-                    )
+                    .glassInsetSurface(RoundedCornerShape(20.dp))
                     .padding(10.dp),
                 verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(7.dp),
             ) {
@@ -359,9 +389,9 @@ internal fun AutoScreenshotControl(
                         else -> "保存成功后删除系统原截图；需要文件管理权限"
                     },
                     modifier = Modifier
-                        .liquidGlass(
+                        .glassRowSurface(
                             shape = RoundedCornerShape(16.dp),
-                            tone = if (onlyKeepFramed) GlassTone.SELECTED else GlassTone.CLEAR,
+                            selected = onlyKeepFramed,
                             interactionSource = keepFramedInteraction,
                         )
                         .toggleable(
@@ -384,10 +414,7 @@ internal fun AutoScreenshotControl(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .liquidGlass(
-                                shape = RoundedCornerShape(15.dp),
-                                tone = GlassTone.SELECTED,
-                            )
+                            .glassInsetSurface(RoundedCornerShape(15.dp), accent = true)
                             .padding(12.dp),
                     ) {
                         Text(
@@ -423,10 +450,7 @@ internal fun AutoScreenshotControl(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(14.dp),
-                        tone = GlassTone.CLEAR,
-                    )
+                    .glassInsetSurface(RoundedCornerShape(14.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             ) {
                 if (monitorState.processing) {
@@ -455,10 +479,7 @@ internal fun AutoScreenshotControl(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 16.dp, end = 16.dp, bottom = 16.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(15.dp),
-                        tone = GlassTone.CLEAR,
-                    )
+                    .glassInsetSurface(RoundedCornerShape(15.dp))
                     .padding(12.dp),
             ) {
                 Text(
@@ -507,6 +528,7 @@ internal fun AutoScreenshotControl(
             }
         }
     }
+    }
 }
 
 @Composable
@@ -527,9 +549,9 @@ private fun ScreenshotModeOption(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(
+            .glassRowSurface(
                 shape = RoundedCornerShape(16.dp),
-                tone = if (selected) GlassTone.SELECTED else GlassTone.CLEAR,
+                selected = selected,
                 interactionSource = interaction,
             )
             .clickable(

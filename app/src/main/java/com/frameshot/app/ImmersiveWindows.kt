@@ -31,17 +31,17 @@ internal fun FrameShotWindowSystemBars(window: Window) {
 }
 
 @Composable
-internal fun FrameShotDialogSystemBars(lightBars: Boolean, blurBehind: Boolean = false): Boolean {
+internal fun frameShotDialogSystemBars(lightBars: Boolean, blurBehind: Boolean = false): Boolean {
     val window = LocalView.current.findDialogWindow()
     FrameShotSystemBarsEffect(
         window = window,
         lightBars = lightBars,
     )
-    return if (window != null && blurBehind) GlassDialogBackdrop(window) else false
+    return if (window != null && blurBehind) glassDialogBackdrop(window) else false
 }
 
 @Composable
-private fun GlassDialogBackdrop(window: Window): Boolean {
+private fun glassDialogBackdrop(window: Window): Boolean {
     val radius = with(LocalDensity.current) { 18.dp.roundToPx() }
     var blurred by remember(window) { mutableStateOf(false) }
     DisposableEffect(window, radius) {

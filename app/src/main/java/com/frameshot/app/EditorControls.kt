@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,9 +48,11 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -60,11 +63,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
@@ -84,60 +89,195 @@ internal fun EditorControls(
     presets: List<SavedPreset>,
     onPickBackground: () -> Unit,
     onPickFrame: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    expanded: Boolean = true,
+    onToggleExpanded: () -> Unit = {},
+    compactRail: Boolean = false,
 ) {
     val scrollStates = remember { EditorTool.entries.associateWith { ScrollState(0) } }
     var deviceFamily by remember { mutableStateOf(session.edit.template.browseFamily) }
     LaunchedEffect(tool) { model.finishEdit() }
     LaunchedEffect(session.edit.template) { deviceFamily = session.edit.template.browseFamily }
+    val edit = session.edit
+    val colors = MaterialTheme.colorScheme
 
-    AnimatedContent(
-        targetState = tool,
-        transitionSpec = {
-            val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
-            val enter = fadeIn(tween(durationMillis = 170, delayMillis = 25)) +
-                slideInHorizontally(
-                    animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
-                    initialOffsetX = { width -> direction * width / 16 }
-                )
-            val exit = fadeOut(tween(durationMillis = 110)) +
-                slideOutHorizontally(
-                    animationSpec = tween(durationMillis = 140),
-                    targetOffsetX = { width -> -direction * width / 24 }
-                )
-            enter togetherWith exit
-        },
-        modifier = modifier,
-        label = "EditorToolPane"
-    ) { paneTool ->
-        val edit = session.edit
+    if (!expanded && compactRail) {
+        val interaction = remember { MutableInteractionSource() }
         Column(
-            Modifier.fillMaxSize()
-                .verticalScroll(scrollStates.getValue(paneTool))
-                .padding(
-                    start = 18.dp,
-                    top = 11.dp,
-                    end = 18.dp,
-                    bottom = editorGlassNavigationHeight + floatingNavigationGap + 6.dp
-                ),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            when (paneTool) {
-                EditorTool.BACKGROUND -> BackgroundControls(edit, model, onPickBackground)
-                EditorTool.DEVICE -> DeviceControls(
-                    session = session,
-                    model = model,
-                    onPick = onPickFrame,
-                    selectedFamily = deviceFamily,
-                    onFamilySelected = { deviceFamily = it }
+            modifier = modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = onToggleExpanded,
                 )
-                EditorTool.PRESET -> PresetControls(session, model, presets)
-                EditorTool.CANVAS -> CanvasControls(edit, model)
-                EditorTool.SHADOW -> ShadowControls(edit, model)
-                EditorTool.ADJUST -> AdjustControls(edit, model)
+                .semantics { contentDescription = "展开" + tool.label + "参数" }
+                .padding(vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+        ) {
+            Box(
+                Modifier.size(40.dp).glassRowSurface(CircleShape, selected = true),
+                contentAlignment = Alignment.Center,
+            ) {
+                ToolGlyph(tool, colors.primary, Modifier.size(21.dp))
+            }
+            Box(
+                Modifier.size(36.dp).glassInsetSurface(CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                ActionGlyph(
+                    EditorAction.DOWN,
+                    colors.primary,
+                    Modifier.size(18.dp).graphicsLayer { rotationZ = 90f },
+                )
+            }
+        }
+        return
+    }
+
+    CompositionLocalProvider(
+        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
+    ) {
+        Column(modifier) {
+            EditorControlHeader(
+                tool = tool,
+                summary = editorControlSummary(tool, edit),
+                expanded = expanded,
+                onToggleExpanded = onToggleExpanded,
+            )
+            if (expanded) {
+                AnimatedContent(
+                    targetState = tool,
+                    transitionSpec = {
+                        val direction = if (targetState.ordinal >= initialState.ordinal) 1 else -1
+                        val enter = fadeIn(tween(durationMillis = 170, delayMillis = 25)) +
+                            slideInHorizontally(
+                                animationSpec = tween(durationMillis = 210, easing = FastOutSlowInEasing),
+                                initialOffsetX = { width -> direction * width / 16 }
+                            )
+                        val exit = fadeOut(tween(durationMillis = 110)) +
+                            slideOutHorizontally(
+                                animationSpec = tween(durationMillis = 140),
+                                targetOffsetX = { width -> -direction * width / 24 }
+                            )
+                        enter togetherWith exit
+                    },
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    label = "EditorToolPane"
+                ) { paneTool ->
+                    Column(
+                        Modifier.fillMaxSize()
+                            .verticalScroll(scrollStates.getValue(paneTool))
+                            .padding(start = 16.dp, top = 2.dp, end = 16.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        when (paneTool) {
+                            EditorTool.BACKGROUND -> BackgroundControls(edit, model, onPickBackground)
+                            EditorTool.DEVICE -> DeviceControls(
+                                session = session,
+                                model = model,
+                                onPick = onPickFrame,
+                                selectedFamily = deviceFamily,
+                                onFamilySelected = { deviceFamily = it }
+                            )
+                            EditorTool.PRESET -> PresetControls(session, model, presets)
+                            EditorTool.CANVAS -> CanvasControls(edit, model)
+                            EditorTool.SHADOW -> ShadowControls(edit, model)
+                            EditorTool.ADJUST -> AdjustControls(edit, model)
+                        }
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun EditorControlHeader(
+    tool: EditorTool,
+    summary: String,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
+    Column(Modifier.fillMaxWidth().padding(top = 7.dp)) {
+        Box(
+            Modifier
+                .align(Alignment.CenterHorizontally)
+                .width(34.dp)
+                .height(4.dp)
+                .background(colors.onSurface.copy(alpha = 0.18f), CircleShape),
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp).padding(start = 12.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (!expanded) {
+                            Modifier.clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = onToggleExpanded,
+                            )
+                        } else {
+                            Modifier
+                        }
+                    )
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
+                Box(
+                    Modifier.size(32.dp).glassRowSurface(CircleShape, selected = true),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    ToolGlyph(tool, colors.primary, Modifier.size(18.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = tool.label,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            EditorIconButton(
+                icon = EditorAction.DOWN,
+                description = if (expanded) "收起参数区" else "展开参数区",
+                onClick = onToggleExpanded,
+                modifier = Modifier
+                    .size(40.dp)
+                    .graphicsLayer { rotationZ = if (expanded) 0f else 180f },
+            )
+        }
+    }
+}
+
+private fun editorControlSummary(tool: EditorTool, edit: EditorState): String = when (tool) {
+    EditorTool.PRESET -> "选择预设或保存当前模板"
+    EditorTool.DEVICE -> edit.template.label
+    EditorTool.BACKGROUND -> edit.background.label + " · 留白 " + percent(edit.padding)
+    EditorTool.CANVAS -> edit.ratio.label + " · " + edit.fit.label
+    EditorTool.SHADOW -> "不透明度 " + percent(edit.shadowOpacity)
+    EditorTool.ADJUST -> "缩放 " + percent(edit.scale) + " · 旋转 " + degrees(edit.rotation)
 }
 
 @Composable
@@ -179,7 +319,7 @@ private fun BackgroundControls(edit: EditorState, model: FrameShotViewModel, onP
                 item { AddSwatch("自定义渐变") { colors = true } }
             }
         }
-        Backdrop.PHOTO -> GlassActionButton("更换背景图", onPick)
+        Backdrop.PHOTO -> GlassActionButton("更换背景图", onPick, modifier = Modifier.fillMaxWidth())
         Backdrop.BLUR -> Parameter("模糊", edit.blur, 0f..1f, model, ::percent) { state, value ->
             state.copy(blur = value)
         }
@@ -187,7 +327,7 @@ private fun BackgroundControls(edit: EditorState, model: FrameShotViewModel, onP
     }
     Parameter("留白", edit.padding, 0f..0.6f, model, ::percent) { state, value -> state.copy(padding = value) }
     if (edit.background == Backdrop.GRADIENT) {
-        GlassActionButton("从原图取色", model::suggestColors)
+        GlassActionButton("从原图取色", model::suggestColors, modifier = Modifier.fillMaxWidth())
         Parameter("方向", edit.gradientAngle, 0f..360f, model, ::degrees) { state, value ->
             state.copy(gradientAngle = value)
         }
@@ -294,7 +434,7 @@ private fun DeviceControls(
         }
     }
     if (edit.template == DeviceTemplate.CUSTOM) {
-        GlassActionButton("更换 PNG 外框", onPick)
+        GlassActionButton("更换 PNG 外框", onPick, modifier = Modifier.fillMaxWidth())
         InfoNote("移动四条屏幕边界，让图片贴合外框的透明区域。")
         Parameter("左边界", edit.screenLeft, 0f..0.48f, model, ::percent) { state, value ->
             state.copy(screenLeft = value.coerceAtMost(state.screenRight - 0.06f))
@@ -373,7 +513,12 @@ private fun PresetControls(session: EditSession, model: FrameShotViewModel, pres
             }
         }
     }
-    GlassActionButton("保存为模板", onClick = { create = true }, tone = GlassTone.ACCENT)
+    GlassActionButton(
+        "保存为模板",
+        onClick = { create = true },
+        modifier = Modifier.fillMaxWidth(),
+        tone = GlassTone.ACCENT,
+    )
     presets.sortedByDescending { it.favorite }.forEach { preset ->
         key(preset.id) {
             val interaction = remember { MutableInteractionSource() }
@@ -391,10 +536,9 @@ private fun PresetControls(session: EditSession, model: FrameShotViewModel, pres
                         scaleX = scale.value
                         scaleY = scale.value
                     }
-                    .liquidGlass(
+                    .glassRowSurface(
                         shape = PresetRowShape,
-                        tone = if (active) GlassTone.SELECTED else GlassTone.CLEAR,
-                        elevated = active,
+                        selected = active,
                         interactionSource = interaction
                     )
                     .clickable(
@@ -423,27 +567,24 @@ private fun PresetControls(session: EditSession, model: FrameShotViewModel, pres
                     DropdownMenu(
                         expanded = expandedId == preset.id,
                         onDismissRequest = { expandedId = null },
-                        modifier = Modifier.liquidGlass(
-                            shape = MenuPanelShape,
-                            tone = GlassTone.PANEL,
-                            elevated = true
-                        ),
                         shape = MenuPanelShape,
-                        containerColor = Color.Transparent,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
                         tonalElevation = 0.dp,
-                        shadowElevation = 0.dp
+                        shadowElevation = 6.dp
                     ) {
-                        PresetMenuItem(if (preset.favorite) "取消收藏" else "收藏") {
-                            expandedId = null
-                            model.changePreset(preset.copy(favorite = !preset.favorite))
-                        }
-                        PresetMenuItem("重命名") {
-                            expandedId = null
-                            rename = preset
-                        }
-                        PresetMenuItem("删除", tone = GlassTone.DANGER) {
-                            expandedId = null
-                            model.deletePreset(preset)
+                        Column {
+                            PresetMenuItem(if (preset.favorite) "取消收藏" else "收藏") {
+                                expandedId = null
+                                model.changePreset(preset.copy(favorite = !preset.favorite))
+                            }
+                            PresetMenuItem("重命名") {
+                                expandedId = null
+                                rename = preset
+                            }
+                            PresetMenuItem("删除", tone = GlassTone.DANGER) {
+                                expandedId = null
+                                model.deletePreset(preset)
+                            }
                         }
                     }
                 }
@@ -502,11 +643,19 @@ private fun CanvasControls(edit: EditorState, model: FrameShotViewModel) {
         }
     }
     if (edit.ratio == CanvasRatio.CUSTOM) {
-        GlassActionButton("${edit.canvasWidth} × ${edit.canvasHeight}", onClick = { sizeDialog = true })
+        GlassActionButton(
+            "${edit.canvasWidth} × ${edit.canvasHeight}",
+            onClick = { sizeDialog = true },
+            modifier = Modifier.fillMaxWidth(),
+        )
     }
     Segmented(ImageFit.entries, edit.fit, ImageFit::label) { fit -> model.edit { it.copy(fit = fit) } }
     Parameter("留白", edit.padding, 0f..0.6f, model, ::percent) { state, value -> state.copy(padding = value) }
-    GlassActionButton("居中对齐", onClick = { model.edit { it.copy(offsetX = 0f, offsetY = 0f) } })
+    GlassActionButton(
+        "居中对齐",
+        onClick = { model.edit { it.copy(offsetX = 0f, offsetY = 0f) } },
+        modifier = Modifier.fillMaxWidth(),
+    )
     if (sizeDialog) SizeDialog(edit.canvasWidth, edit.canvasHeight, { sizeDialog = false }) { width, height ->
         model.edit { it.copy(ratio = CanvasRatio.CUSTOM, canvasWidth = width, canvasHeight = height) }
     }
@@ -531,7 +680,6 @@ private fun ShadowControls(edit: EditorState, model: FrameShotViewModel) {
         Box(
             Modifier.padding(end = 8.dp).size(16.dp)
                 .background(Color(edit.shadowColor), CircleShape)
-                .border(0.8.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), CircleShape)
         )
         Text("阴影颜色", fontWeight = FontWeight.SemiBold)
     }
@@ -570,7 +718,8 @@ private fun AdjustControls(edit: EditorState, model: FrameShotViewModel) {
                     tiltX = 0f, tiltY = 0f
                 )
             }
-        }
+        },
+        modifier = Modifier.fillMaxWidth(),
     )
 }
 
@@ -578,10 +727,13 @@ private fun AdjustControls(edit: EditorState, model: FrameShotViewModel) {
 internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     val colors = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
+    val largeText = LocalDensity.current.fontScale > 1.35f
+    val scrollState = rememberScrollState()
     Row(
         Modifier.fillMaxWidth()
-            .liquidGlass(CircleShape, tone = GlassTone.CLEAR)
+            .glassInsetSurface(CircleShape)
             .selectableGroup()
+            .then(if (largeText) Modifier.horizontalScroll(scrollState) else Modifier)
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
@@ -591,8 +743,8 @@ internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, 
             val pressed by interaction.collectIsPressedAsState()
             val scale = animateFloatAsState(
                 targetValue = when {
-                    pressed -> 0.95f
-                    active -> 1.02f
+                    pressed -> 0.98f
+                    active -> 1.01f
                     else -> 1f
                 },
                 animationSpec = spring(dampingRatio = 0.62f, stiffness = 540f),
@@ -603,16 +755,20 @@ internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, 
                 animationSpec = tween(durationMillis = 180),
                 label = "segmentInk"
             )
+            val itemModifier = if (largeText) {
+                Modifier.widthIn(min = 112.dp)
+            } else {
+                Modifier.weight(1f)
+            }
             Box(
-                Modifier.weight(1f).height(44.dp)
+                itemModifier.heightIn(min = 44.dp)
                     .graphicsLayer {
                         scaleX = scale.value
                         scaleY = scale.value
                     }
-                    .liquidGlass(
+                    .glassRowSurface(
                         shape = CircleShape,
-                        tone = if (active) GlassTone.SELECTED else GlassTone.CLEAR,
-                        elevated = active,
+                        selected = active,
                         interactionSource = interaction
                     )
                     .selectable(
@@ -631,11 +787,11 @@ internal fun <T> Segmented(options: List<T>, selected: T, label: (T) -> String, 
             ) {
                 Text(
                     text = label(option),
-                    modifier = Modifier.padding(horizontal = 6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     color = ink,
-                    maxLines = 1,
+                    maxLines = if (largeText) 2 else 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -651,8 +807,8 @@ private fun SelectableGlassChip(label: String, selected: Boolean, onClick: () ->
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = when {
-            pressed -> 0.95f
-            selected -> 1.02f
+            pressed -> 0.98f
+            selected -> 1.01f
             else -> 1f
         },
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 560f),
@@ -669,10 +825,9 @@ private fun SelectableGlassChip(label: String, selected: Boolean, onClick: () ->
                 scaleX = scale.value
                 scaleY = scale.value
             }
-            .liquidGlass(
+            .glassRowSurface(
                 shape = CircleShape,
-                tone = if (selected) GlassTone.SELECTED else GlassTone.CLEAR,
-                elevated = selected,
+                selected = selected,
                 interactionSource = interaction
             )
             .selectable(
@@ -719,57 +874,123 @@ internal fun SliderRow(
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
     val dragged by interaction.collectIsDraggedAsState()
+    val largeText = LocalDensity.current.fontScale > 1.35f
     val valueScale by animateFloatAsState(
-        targetValue = if (dragged) 1.1f else 1f,
+        targetValue = if (dragged) 1.06f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 520f),
         label = "sliderValueScale",
     )
-    val valueInk by animateColorAsState(
-        targetValue = if (dragged) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = tween(durationMillis = 140),
-        label = "sliderValueInk",
-    )
+    val badgeWidth = if (largeText) 78.dp else 58.dp
     val span = (range.endInclusive - range.start).coerceAtLeast(0.0001f)
-    var lastDetent by remember { mutableStateOf(Int.MIN_VALUE) }
-    Row(Modifier.fillMaxWidth().height(44.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.width(64.dp), style = MaterialTheme.typography.labelMedium)
-        Slider(
-            value = value.coerceIn(range),
-            onValueChange = { raw ->
-                val clamped = raw.coerceIn(range)
-                val detent = (((clamped - range.start) / span) * 20f).roundToInt()
-                if (lastDetent != Int.MIN_VALUE && detent != lastDetent) {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    var lastDetent by remember { mutableIntStateOf(Int.MIN_VALUE) }
+    val handleValueChange: (Float) -> Unit = { raw ->
+        val clamped = raw.coerceIn(range)
+        val detent = (((clamped - range.start) / span) * 20f).roundToInt()
+        if (lastDetent != Int.MIN_VALUE && detent != lastDetent) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        lastDetent = detent
+        onChange(clamped)
+    }
+    val handleFinished: () -> Unit = {
+        lastDetent = Int.MIN_VALUE
+        onFinished?.invoke()
+    }
+    if (largeText) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+            verticalArrangement = Arrangement.spacedBy(1.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = label,
+                    modifier = Modifier.weight(1f),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Box(
+                    modifier = Modifier
+                        .width(badgeWidth)
+                        .graphicsLayer {
+                            scaleX = valueScale
+                            scaleY = valueScale
+                        }
+                        .glassRowSurface(CircleShape, selected = true)
+                        .padding(vertical = 6.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = format(value),
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = if (dragged) FontWeight.Bold else FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                    )
                 }
-                lastDetent = detent
-                onChange(clamped)
-            },
-            modifier = Modifier.weight(1f).semantics { contentDescription = label },
-            enabled = true,
-            onValueChangeFinished = {
-                lastDetent = Int.MIN_VALUE
-                onFinished?.invoke()
-            },
-            interactionSource = interaction,
-            thumb = { GlassSliderThumb(interaction) },
-            track = { state -> GlassSliderTrack(state) },
-            valueRange = range
-        )
-        Text(
-            text = format(value),
-            modifier = Modifier.padding(start = 11.dp).width(40.dp).graphicsLayer {
-                scaleX = valueScale
-                scaleY = valueScale
-            },
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (dragged) FontWeight.Bold else FontWeight.Medium,
-            color = valueInk,
-            maxLines = 1
-        )
+            }
+            Slider(
+                value = value.coerceIn(range),
+                onValueChange = handleValueChange,
+                modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+                enabled = true,
+                onValueChangeFinished = handleFinished,
+                interactionSource = interaction,
+                thumb = { GlassSliderThumb(interaction) },
+                track = { state -> GlassSliderTrack(state) },
+                valueRange = range,
+            )
+        }
+    } else {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.width(62.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Slider(
+                value = value.coerceIn(range),
+                onValueChange = handleValueChange,
+                modifier = Modifier.weight(1f).semantics { contentDescription = label },
+                enabled = true,
+                onValueChangeFinished = handleFinished,
+                interactionSource = interaction,
+                thumb = { GlassSliderThumb(interaction) },
+                track = { state -> GlassSliderTrack(state) },
+                valueRange = range
+            )
+            Box(
+                modifier = Modifier
+                    .width(badgeWidth)
+                    .graphicsLayer {
+                        scaleX = valueScale
+                        scaleY = valueScale
+                    }
+                    .glassRowSurface(CircleShape, selected = true)
+                    .padding(vertical = 6.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = format(value),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 3.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (dragged) FontWeight.Bold else FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+            }
+        }
     }
 }
 
@@ -788,15 +1009,11 @@ private fun GlassSliderThumb(interactionSource: MutableInteractionSource) {
                 scaleX = scale.value
                 scaleY = scale.value
             }
-            .liquidGlass(
-                shape = CircleShape,
-                tone = GlassTone.CLEAR,
-                elevated = true,
-                interactionSource = interactionSource
-            ),
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        Box(Modifier.size(6.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
+        Box(Modifier.size(8.dp).background(MaterialTheme.colorScheme.primary, CircleShape))
     }
 }
 
@@ -812,22 +1029,20 @@ private fun GlassSliderTrack(state: SliderState) {
         0f
     }
     Box(
-        Modifier.fillMaxWidth().height(24.dp)
-            .liquidGlass(CircleShape, tone = GlassTone.CLEAR)
-            .padding(horizontal = 4.dp, vertical = 8.dp),
-        contentAlignment = Alignment.CenterStart
+        Modifier.fillMaxWidth().height(28.dp),
+        contentAlignment = Alignment.CenterStart,
     ) {
         Box(
-            Modifier.fillMaxWidth().height(4.dp)
+            Modifier.fillMaxWidth().height(6.dp)
                 .clip(CircleShape)
-                .background(colors.onSurface.copy(alpha = 0.14f))
+                .background(colors.onSurface.copy(alpha = 0.13f))
         ) {
             Box(
-                Modifier.fillMaxWidth(fraction).height(4.dp)
+                Modifier.fillMaxWidth(fraction).height(6.dp)
                     .clip(CircleShape)
                     .background(
                         Brush.horizontalGradient(
-                            listOf(colors.primary.copy(alpha = 0.72f), colors.primary)
+                            listOf(colors.primary.copy(alpha = 0.62f), colors.primary)
                         )
                     )
             )
@@ -840,13 +1055,14 @@ private fun ChoiceCard(
     label: String, active: Boolean, onClick: () -> Unit, preview: @Composable () -> Unit
 ) {
     val colors = MaterialTheme.colorScheme
+    val largeText = LocalDensity.current.fontScale > 1.35f
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = when {
-            pressed -> 0.955f
+            pressed -> 0.98f
             active -> 1f
-            else -> 0.975f
+            else -> 0.99f
         },
         animationSpec = spring(dampingRatio = 0.68f, stiffness = 480f),
         label = "choiceCardScale"
@@ -857,15 +1073,14 @@ private fun ChoiceCard(
         label = "choiceCardInk"
     )
     Column(
-        Modifier.width(85.dp)
+        Modifier.width(if (largeText) 116.dp else 85.dp)
             .graphicsLayer {
                 scaleX = scale.value
                 scaleY = scale.value
             }
-            .liquidGlass(
+            .glassRowSurface(
                 shape = ChoiceCardShape,
-                tone = if (active) GlassTone.SELECTED else GlassTone.CLEAR,
-                elevated = active,
+                selected = active,
                 interactionSource = interaction
             )
             .selectable(
@@ -880,7 +1095,7 @@ private fun ChoiceCard(
     ) {
         Box(
             Modifier.fillMaxWidth().height(70.dp)
-                .liquidGlass(ChoicePreviewShape, tone = GlassTone.CLEAR)
+                .glassInsetSurface(ChoicePreviewShape)
                 .padding(2.dp),
             contentAlignment = Alignment.Center
         ) {
@@ -889,7 +1104,8 @@ private fun ChoiceCard(
         Text(
             label, Modifier.padding(vertical = 5.dp), style = MaterialTheme.typography.labelSmall,
             color = labelColor,
-            maxLines = 1, overflow = TextOverflow.Ellipsis
+            maxLines = if (largeText) 2 else 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -915,8 +1131,8 @@ private fun ColorSwatch(colors: List<Color>, description: String, selected: Bool
     val pressed by interaction.collectIsPressedAsState()
     val scale = animateFloatAsState(
         targetValue = when {
-            pressed -> 0.91f
-            selected -> 1.04f
+            pressed -> 0.96f
+            selected -> 1.03f
             else -> 1f
         },
         animationSpec = spring(dampingRatio = 0.58f, stiffness = 540f),
@@ -928,10 +1144,9 @@ private fun ColorSwatch(colors: List<Color>, description: String, selected: Bool
                 scaleX = scale.value
                 scaleY = scale.value
             }
-            .liquidGlass(
+            .glassRowSurface(
                 shape = CircleShape,
-                tone = if (selected) GlassTone.SELECTED else GlassTone.CLEAR,
-                elevated = selected,
+                selected = selected,
                 interactionSource = interaction
             )
             .selectable(
@@ -954,9 +1169,9 @@ private fun ColorSwatch(colors: List<Color>, description: String, selected: Bool
                 .clip(CircleShape)
                 .background(Brush.linearGradient(colors), CircleShape)
                 .border(
-                    width = if (selected) 2.dp else 0.7.dp,
-                    color = if (selected) scheme.primary.copy(alpha = 0.82f)
-                    else scheme.outlineVariant.copy(alpha = 0.55f),
+                    width = 0.8.dp,
+                    color = if (selected) scheme.primary.copy(alpha = 0.58f)
+                    else scheme.onSurface.copy(alpha = 0.12f),
                     shape = CircleShape
                 )
         )
@@ -980,7 +1195,7 @@ private fun AddSwatch(description: String, onClick: () -> Unit) {
 private fun GlassActionButton(
     label: String,
     onClick: () -> Unit,
-    modifier: Modifier = Modifier.fillMaxWidth(),
+    modifier: Modifier = Modifier,
     tone: GlassTone = GlassTone.CLEAR
 ) {
     GlassButton(
@@ -1003,7 +1218,7 @@ private fun GlassActionButton(
 private fun InfoNote(text: String) {
     Box(
         Modifier.fillMaxWidth()
-            .liquidGlass(shape = InfoNoteShape, tone = GlassTone.CLEAR)
+            .glassInsetSurface(InfoNoteShape)
             .padding(horizontal = 14.dp, vertical = 10.dp)
     ) {
         Text(

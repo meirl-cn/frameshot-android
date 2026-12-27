@@ -1,15 +1,12 @@
 (() => {
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const fallbackRelease = {
-    versionCode: 10,
-    versionName: "1.2.7",
-    downloadUrl: "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.7/FrameShot-1.2.7-release.apk",
+    versionCode: 18,
+    versionName: "1.2.15",
+    downloadUrl: "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.15/FrameShot-1.2.15-release.apk",
     changelog: [
-      "新增「预览优先 / 自动保存」两种截图自动加壳流程",
-      "支持「只保留加壳成品」，保存成功后清理系统原截图",
-      "预览小窗支持保存、编辑、查看与删除，并升级关闭按钮",
-      "监听通知支持滑动收起，收起后不再反复弹出",
-      "完善首次启动权限引导与全屏沉浸式系统栏适配",
+      "修复了一些已知bug。",
+      "解决了一些提出bug的人。",
     ],
   };
 
@@ -38,6 +35,7 @@
 
   function applyRelease(release) {
     if (!release || !Number.isInteger(release.versionCode) || typeof release.versionName !== "string") return;
+    if (release.versionCode < fallbackRelease.versionCode) return;
     const versionName = release.versionName.trim();
     const downloadUrl = safeHttpsUrl(release.downloadUrl);
     if (!versionName || !downloadUrl) return;

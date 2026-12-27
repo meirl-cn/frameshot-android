@@ -85,6 +85,15 @@ class ImageFiles(private val context: Context) {
     private val resolver = (context.applicationContext ?: context).contentResolver
     private val deviceFrames by lazy { DeviceFrames(context.assets) }
 
+    internal fun demoUri(template: DeviceTemplate): Uri {
+        val resource = if (template == DeviceTemplate.TABLET) {
+            R.drawable.demo_tablet_wallpaper
+        } else {
+            R.drawable.demo_wallpaper
+        }
+        return Uri.parse("android.resource://${context.packageName}/$resource")
+    }
+
     internal suspend fun loadDeviceFrames(): DeviceFrames = withContext(Dispatchers.IO) { deviceFrames }
 
     internal suspend fun captureMetadata(uri: Uri): CaptureMetadata = withContext(Dispatchers.IO) {

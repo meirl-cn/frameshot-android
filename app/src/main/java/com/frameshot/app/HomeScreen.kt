@@ -3,6 +3,7 @@ package com.frameshot.app
 import android.net.Uri
 import android.os.Build
 import android.util.LruCache
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.mandatorySystemGestures
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -34,17 +36,22 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -56,7 +63,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -91,48 +98,97 @@ internal fun invalidateArtworkThumbnail(uri: Uri) {
 }
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     artworks: List<Artwork>,
     onPick: () -> Unit,
     onBatch: () -> Unit,
-    onDemo: () -> Unit,
+    onDemo: (EditorState) -> Unit,
     onSettings: () -> Unit,
     onArtwork: (Artwork) -> Unit,
-    hero: @Composable (Modifier) -> Unit,
+    files: ImageFiles,
     contentPadding: PaddingValues,
     modifier: Modifier = Modifier,
     onDeleteArtwork: (Artwork) -> Unit = {},
 ) {
-    val artworkRows = remember(artworks) { artworks.chunked(2) }
+    val pager = rememberPagerState { demoStyles.size }
+    val tryExample = { onDemo(demoStyles[pager.currentPage]) }
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val wideLayout = maxWidth >= 600.dp && maxWidth > maxHeight
+        val compactHeight = maxHeight < 720.dp
+        val recentColumns = if (wideLayout) 3 else 2
+        val artworkRows = remember(artworks, recentColumns) {
+            artworks.chunked(recentColumns)
+        }
+        val sectionGap = if (compactHeight) 14.dp else 18.dp
+        val rowGap = 12.dp
+        val contentWidth = if (wideLayout) 920.dp else 640.dp
 
-    Box(modifier = modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
-                .widthIn(max = 600.dp)
+                .widthIn(max = contentWidth)
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(sectionGap),
         ) {
             item {
                 HomeHeader(onSettings = onSettings)
             }
-            item {
-                HeroCard(hero)
+            if (wideLayout) {
+                item {
+                    val availableHeroHeight = (maxHeight - 168.dp).coerceAtLeast(148.dp)
+                    val heroHeight = availableHeroHeight.coerceAtMost(300.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(sectionGap),
+                    ) {
+                        DemoPreview(
+                            files, pager, onDemo,
+                            Modifier.weight(1.08f).height(heroHeight),
+                        )
+                        Column(
+                            modifier = Modifier.weight(0.92f),
+                            verticalArrangement = Arrangement.spacedBy(rowGap),
+                        ) {
+                            HomeActions(
+                                onPick = onPick,
+                                onBatch = onBatch,
+                                onDemo = tryExample,
+                                compact = true,
+                            )
+                            AutoScreenshotControl(
+                                modifier = Modifier.fillMaxWidth(),
+                                compact = true,
+                            )
+                        }
+                    }
+                }
+            } else {
+                item {
+                    val previewHeight = (maxHeight * 0.36f).coerceIn(154.dp, 334.dp)
+                    DemoPreview(
+                        files, pager, onDemo,
+                        Modifier.fillMaxWidth().height(previewHeight),
+                    )
+                }
+                item {
+                    HomeActions(
+                        onPick = onPick,
+                        onBatch = onBatch,
+                        onDemo = tryExample,
+                        compact = compactHeight,
+                    )
+                }
+                item {
+                    AutoScreenshotControl(
+                        modifier = Modifier.fillMaxWidth(),
+                        compact = true,
+                    )
+                }
             }
             item {
-                HomeActions(
-                    onPick = onPick,
-                    onBatch = onBatch,
-                    onDemo = onDemo,
-                )
-            }
-            item {
-                AutoScreenshotControl(modifier = Modifier.fillMaxWidth())
-            }
-            item {
-                RecentHeader()
+                RecentHeader(count = artworks.size)
             }
             if (artworks.isEmpty()) {
                 item {
@@ -143,7 +199,7 @@ fun HomeScreen(
                     val row = artworkRows[rowIndex]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(rowGap),
                     ) {
                         row.forEach { artwork ->
                             ArtworkCard(
@@ -153,7 +209,7 @@ fun HomeScreen(
                                 modifier = Modifier.weight(1f),
                             )
                         }
-                        if (row.size == 1) {
+                        repeat(recentColumns - row.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -197,7 +253,7 @@ fun SettingsScreen(
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(22.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
             item {
                 SettingsHeader(onBack = onBack)
@@ -205,96 +261,93 @@ fun SettingsScreen(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "外观",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "选择界面明暗与取色方式",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
-                    ThemeSelector(settings = settings, onChange = onChange)
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (supportsDynamicColor) 1f else 0.62f)
-                        .liquidGlass(
-                            shape = RoundedCornerShape(24.dp),
-                            tone = if (dynamicColorEnabled) GlassTone.SELECTED else GlassTone.PANEL,
-                            interactionSource = dynamicColorInteraction,
-                        )
-                        .toggleable(
-                            value = settings.dynamicColor,
-                            enabled = supportsDynamicColor,
-                            role = Role.Switch,
-                            interactionSource = dynamicColorInteraction,
-                            indication = null,
-                            onValueChange = { enabled ->
-                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                onChange(settings.copy(dynamicColor = enabled))
-                            },
-                        )
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(46.dp)
-                            .liquidGlass(
-                                shape = RoundedCornerShape(15.dp),
-                                tone = GlassTone.CLEAR,
-                            ),
-                        contentAlignment = Alignment.Center,
+                    GlassSectionHeader(title = "外观")
+                    GlassGroup(
+                        shape = RoundedCornerShape(28.dp),
+                        elevated = true,
                     ) {
-                        FrameGlyph(
-                            glyph = Glyph.Palette,
-                            modifier = Modifier.size(23.dp),
-                            tint = if (dynamicColorEnabled) colorScheme.primary else colorScheme.onSurfaceVariant,
+                        ThemeSelector(
+                            settings = settings,
+                            onChange = onChange,
+                            modifier = Modifier.padding(start = 10.dp, top = 10.dp, end = 10.dp, bottom = 4.dp),
                         )
+                        GlassGroupDivider()
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                .alpha(if (supportsDynamicColor) 1f else 0.62f)
+                                .glassRowSurface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    selected = dynamicColorEnabled,
+                                    interactionSource = dynamicColorInteraction,
+                                )
+                                .toggleable(
+                                    value = dynamicColorEnabled,
+                                    enabled = supportsDynamicColor,
+                                    role = Role.Switch,
+                                    interactionSource = dynamicColorInteraction,
+                                    indication = null,
+                                    onValueChange = { enabled ->
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onChange(settings.copy(dynamicColor = enabled))
+                                    },
+                                )
+                                .padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(46.dp)
+                                    .tonalIconWell(
+                                        shape = RoundedCornerShape(15.dp),
+                                        accent = dynamicColorEnabled,
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                FrameGlyph(
+                                    glyph = Glyph.Palette,
+                                    modifier = Modifier.size(23.dp),
+                                    tint = if (dynamicColorEnabled) {
+                                        colorScheme.primary
+                                    } else {
+                                        colorScheme.onSurfaceVariant
+                                    },
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "动态取色",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colorScheme.onSurface,
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = if (supportsDynamicColor) {
+                                        "跟随壁纸颜色，让界面更协调"
+                                    } else {
+                                        "需要 Android 12 或更高版本"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(10.dp))
+                            GlassSwitch(
+                                checked = dynamicColorEnabled,
+                                onCheckedChange = null,
+                                enabled = supportsDynamicColor,
+                            )
+                        }
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "动态取色",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colorScheme.onSurface,
-                        )
-                        Spacer(modifier = Modifier.height(3.dp))
-                        Text(
-                            text = if (supportsDynamicColor) {
-                                "跟随壁纸颜色，让界面更协调"
-                            } else {
-                                "需要 Android 12 或更高版本"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    GlassSwitch(
-                        checked = settings.dynamicColor,
-                        onCheckedChange = null,
-                        enabled = supportsDynamicColor,
-                    )
                 }
             }
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "自动化",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onBackground,
-                    )
+                    GlassSectionHeader(title = "自动化")
                     AutoScreenshotControl(
                         modifier = Modifier.fillMaxWidth(),
                         offerOverlayPermission = false,
@@ -305,17 +358,7 @@ fun SettingsScreen(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "预览小窗",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onBackground,
-                    )
-                    Text(
-                        text = "调整悬浮预览的液态玻璃核心参数",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colorScheme.onSurfaceVariant,
-                    )
+                    GlassSectionHeader(title = "预览小窗")
                     PreviewGlassSettingsCard(
                         settings = settings.previewGlass,
                         onChange = { glass ->
@@ -327,12 +370,7 @@ fun SettingsScreen(
 
             item {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "后台与悬浮窗",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = colorScheme.onBackground,
-                    )
+                    GlassSectionHeader(title = "后台与悬浮窗")
                     ScreenshotBackgroundSettings(modifier = Modifier.fillMaxWidth())
                 }
             }
@@ -355,10 +393,7 @@ fun SettingsScreen(
                     Box(
                         modifier = Modifier
                             .size(42.dp)
-                            .liquidGlass(
-                                shape = RoundedCornerShape(14.dp),
-                                tone = GlassTone.CLEAR,
-                            ),
+                            .tonalIconWell(RoundedCornerShape(14.dp), accent = true),
                         contentAlignment = Alignment.Center,
                     ) {
                         FrameGlyph(
@@ -398,142 +433,123 @@ private fun HomeHeader(onSettings: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 6.dp),
+            .padding(top = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         BrandMark()
-        Spacer(modifier = Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = "壳图",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.2).sp,
-                color = colorScheme.onBackground,
-            )
-            Text(
-                text = "FrameShot",
-                style = MaterialTheme.typography.labelMedium,
-                color = colorScheme.onSurfaceVariant,
-            )
-        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = "壳图",
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.headlineSmall,
+            color = colorScheme.onBackground,
+        )
         SettingsActionButton(onClick = onSettings)
     }
 }
 
 @Composable
 private fun BrandMark(modifier: Modifier = Modifier) {
-    val shape = RoundedCornerShape(14.dp)
+    Image(
+        painter = painterResource(R.drawable.ic_launcher),
+        contentDescription = null,
+        modifier = modifier.size(40.dp),
+        contentScale = ContentScale.Fit,
+    )
+}
 
-    Box(
-        modifier = modifier
-            .size(42.dp)
-            .liquidGlass(shape = shape, tone = GlassTone.CLEAR),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            painter = painterResource(R.drawable.ic_launcher),
-            contentDescription = null,
-            modifier = Modifier.size(34.dp),
-            contentScale = ContentScale.Fit,
-        )
-    }
+private val demoStyles = listOf(
+    DeviceTemplate.IPHONE_15,
+    DeviceTemplate.ANDROID,
+    DeviceTemplate.TABLET,
+).map { device ->
+    EditorState(
+        template = device,
+        padding = 0.09f,
+        offsetY = 0f,
+        rotation = when (device) {
+            DeviceTemplate.IPHONE_15 -> 6f
+            DeviceTemplate.ANDROID -> -5f
+            else -> 0f
+        },
+        fit = ImageFit.FILL,
+        shadowOpacity = 0.22f,
+        shadowBlur = 0.26f,
+        shadowX = 0f,
+        shadowY = 0.014f,
+        background = Backdrop.TRANSPARENT,
+    )
 }
 
 @Composable
-private fun HeroCard(hero: @Composable (Modifier) -> Unit) {
-    val palette = LocalFrameShotPalette.current
-    val cardShape = RoundedCornerShape(32.dp)
-
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = cardShape,
-                tone = GlassTone.PANEL,
-                elevated = true,
-            ),
-    ) {
-        val cardHeight = (maxWidth * 1.04f).coerceIn(328.dp, 388.dp)
-
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(cardHeight),
-        ) {
-            HeroBackdrop(modifier = Modifier.matchParentSize())
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 22.dp, top = 20.dp, end = 22.dp, bottom = 10.dp),
+private fun DemoPreview(
+    files: ImageFiles,
+    pager: PagerState,
+    onDemo: (EditorState) -> Unit,
+    modifier: Modifier,
+) {
+    val inputs = remember(files) { mutableStateMapOf<Uri, RenderInput?>() }
+    val colors = MaterialTheme.colorScheme
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        HorizontalPager(
+            state = pager,
+            modifier = Modifier.fillMaxWidth().weight(1f),
+        ) { index ->
+            val style = demoStyles[index]
+            val uri = remember(files, style.template) { files.demoUri(style.template) }
+            LaunchedEffect(files, uri) {
+                if (uri !in inputs) {
+                    val photo = files.decodeForDisplay(uri, longEdge = 1040)
+                    inputs[uri] = photo?.let { RenderInput(it.bitmap, deviceFrames = files.loadDeviceFrames()) }
+                }
+            }
+            val images = inputs[uri]
+            Box(
+                Modifier.fillMaxSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        role = Role.Button,
+                        onClickLabel = "试用示例",
+                    ) { onDemo(style) }
+                    .semantics { contentDescription = "${style.template.label} 加壳示例" },
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "加壳示例",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = palette.onHero,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f)
-                        .padding(horizontal = 6.dp, vertical = 2.dp),
-                ) {
-                    hero(Modifier.fillMaxSize())
+                when {
+                    images != null -> FrameCanvas(
+                        style, images,
+                        Modifier.fillMaxSize().graphicsLayer {
+                            val distance = pager.getOffsetDistanceInPages(index).coerceIn(-1f, 1f)
+                            rotationY = -distance * 24f
+                            cameraDistance = 16f * density
+                            scaleX = 1f - kotlin.math.abs(distance) * 0.12f
+                            scaleY = scaleX
+                        },
+                        showChecker = false,
+                    )
+                    uri !in inputs -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    else -> Text("示例图片暂不可用", color = colors.onSurfaceVariant)
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun HeroBackdrop(modifier: Modifier = Modifier) {
-    val palette = LocalFrameShotPalette.current
-
-    Canvas(modifier = modifier) {
-        val upperCenter = Offset(size.width * 0.88f, size.height * 0.12f)
-        val upperRadius = size.width * 0.54f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    palette.heroGlowPrimary.copy(alpha = 0.38f),
-                    palette.heroGlowPrimary.copy(alpha = 0f),
-                ),
-                center = upperCenter,
-                radius = upperRadius,
-            ),
-            radius = upperRadius,
-            center = upperCenter,
+        Text(
+            text = demoStyles[pager.currentPage].template.label,
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.onSurfaceVariant,
         )
-
-        val lowerCenter = Offset(size.width * 0.12f, size.height * 0.84f)
-        val lowerRadius = size.width * 0.48f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    palette.heroGlowSecondary.copy(alpha = 0.32f),
-                    palette.heroGlowSecondary.copy(alpha = 0f),
-                ),
-                center = lowerCenter,
-                radius = lowerRadius,
-            ),
-            radius = lowerRadius,
-            center = lowerCenter,
-        )
-
-        drawCircle(
-            color = palette.onHero.copy(alpha = 0.05f),
-            radius = size.width * 0.17f,
-            center = Offset(size.width * 0.06f, size.height * 0.47f),
-            style = Stroke(width = 1.dp.toPx()),
-        )
-        drawCircle(
-            color = palette.onHero.copy(alpha = 0.045f),
-            radius = size.width * 0.25f,
-            center = Offset(size.width * 0.96f, size.height * 0.72f),
-            style = Stroke(width = 1.dp.toPx()),
-        )
+        Row(
+            Modifier.padding(top = 8.dp, bottom = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            repeat(demoStyles.size) { index ->
+                val active = index == pager.currentPage
+                val width by animateDpAsState(if (active) 18.dp else 5.dp, label = "demoPage")
+                Box(
+                    Modifier.size(width, 5.dp)
+                        .background(if (active) colors.primary else colors.outlineVariant, CircleShape),
+                )
+            }
+        }
     }
 }
 
@@ -542,191 +558,78 @@ private fun HomeActions(
     onPick: () -> Unit,
     onBatch: () -> Unit,
     onDemo: () -> Unit,
+    compact: Boolean = false,
 ) {
-    val buttonShape = RoundedCornerShape(20.dp)
-
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         GlassButton(
             onClick = onPick,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(58.dp),
-            shape = buttonShape,
-            tone = GlassTone.ACCENT,
-            contentPadding = PaddingValues(start = 20.dp, end = 14.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 52.dp else 56.dp),
         ) {
-            FrameGlyph(
-                glyph = Glyph.PhotoPlus,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.width(10.dp))
-            Text(
-                text = "选择图片",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.weight(1f))
-            val arrowTint = LocalContentColor.current
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(arrowTint.copy(alpha = 0.16f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                FrameGlyph(
-                    glyph = Glyph.ArrowRight,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            FrameGlyph(Glyph.PhotoPlus, Modifier.size(22.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("选择图片", style = MaterialTheme.typography.titleMedium)
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            QuickAction(
-                icon = Glyph.Layers,
-                title = "批量加壳",
-                subtitle = "最多 20 张",
-                onClick = onBatch,
-                modifier = Modifier.weight(1f),
-            )
-            QuickAction(
-                icon = Glyph.Sparkle,
-                title = "试用示例",
-                subtitle = "使用内置示例图",
-                onClick = onDemo,
-                modifier = Modifier.weight(1f),
-            )
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            QuickAction(Glyph.Layers, "批量加壳", onBatch, Modifier.weight(1f))
+            QuickAction(Glyph.Sparkle, "试用示例", onDemo, Modifier.weight(1f))
         }
     }
 }
 
 @Composable
-private fun QuickAction(
-    icon: Glyph,
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colorScheme = MaterialTheme.colorScheme
+private fun QuickAction(icon: Glyph, title: String, onClick: () -> Unit, modifier: Modifier) {
     val interaction = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
-    val shape = RoundedCornerShape(22.dp)
-
-    Column(
-        modifier = modifier
-            .height(98.dp)
-            .liquidGlass(
-                shape = shape,
-                tone = GlassTone.CLEAR,
-                interactionSource = interaction,
-            )
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClick = {
-                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onClick()
-                },
-            )
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(12.dp),
-                        tone = GlassTone.CLEAR,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                FrameGlyph(
-                    glyph = icon,
-                    modifier = Modifier.size(20.dp),
-                    tint = colorScheme.primary,
-                )
+    Row(
+        modifier.heightIn(min = 48.dp)
+            .glassRowSurface(CircleShape, interactionSource = interaction)
+            .clickable(interaction, indication = null, role = Role.Button) {
+                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
             }
-            Spacer(modifier = Modifier.weight(1f))
-            FrameGlyph(
-                glyph = Glyph.ChevronRight,
-                modifier = Modifier.size(17.dp),
-                tint = colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
-            )
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        FrameGlyph(icon, Modifier.size(19.dp), tint = MaterialTheme.colorScheme.primary)
+        Spacer(Modifier.width(8.dp))
+        Text(title, style = MaterialTheme.typography.labelLarge)
     }
 }
 
 @Composable
-private fun RecentHeader() {
-    Text(
-        text = "最近作品",
-        modifier = Modifier.padding(top = 4.dp),
-        style = MaterialTheme.typography.titleLarge,
-        fontWeight = FontWeight.Bold,
-        color = MaterialTheme.colorScheme.onBackground,
-    )
+private fun RecentHeader(count: Int) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "最近作品",
+            modifier = Modifier.weight(1f),
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        if (count > 0) {
+            Text(
+                text = "$count 件",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
 private fun EmptyRecent() {
-    val colorScheme = MaterialTheme.colorScheme
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(26.dp),
-                tone = GlassTone.PANEL,
-            )
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .liquidGlass(
-                    shape = CircleShape,
-                    tone = GlassTone.CLEAR,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            FrameGlyph(
-                glyph = Glyph.Image,
-                modifier = Modifier.size(21.dp),
-                tint = colorScheme.primary,
-            )
-        }
-        Text(
-            text = "导出的图片会显示在这里",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colorScheme.onSurfaceVariant,
-        )
-    }
+    Text(
+        text = "导出的作品会显示在这里",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable
@@ -748,11 +651,7 @@ private fun ArtworkCard(
 
     Column(
         modifier = modifier
-            .liquidGlass(
-                shape = RoundedCornerShape(22.dp),
-                tone = GlassTone.CLEAR,
-                interactionSource = interaction,
-            )
+            .glassRowSurface(RoundedCornerShape(18.dp), interactionSource = interaction)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -769,31 +668,32 @@ private fun ArtworkCard(
                 title = title,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1.12f),
+                    .aspectRatio(0.88f),
             )
             ArtworkDeleteButton(
                 title = title,
                 onClick = onDelete,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 6.dp, end = 6.dp),
+                    .padding(top = 2.dp, end = 2.dp),
             )
         }
         Column(
-            modifier = Modifier.padding(start = 12.dp, top = 10.dp, end = 12.dp, bottom = 12.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 8.dp),
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                fontSize = 15.sp,
+                lineHeight = 20.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colorScheme.onSurface,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = dimensions,
-                style = MaterialTheme.typography.labelSmall,
+                style = MaterialTheme.typography.labelMedium,
                 color = colorScheme.onSurfaceVariant,
                 maxLines = 1,
             )
@@ -811,7 +711,7 @@ private fun ArtworkDeleteButton(
 
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(48.dp)
             .semantics { contentDescription = "删除作品：$title" }
             .clickable(
                 interactionSource = interaction,
@@ -846,7 +746,6 @@ private fun ArtworkThumbnail(
     title: String,
     modifier: Modifier = Modifier,
 ) {
-    val palette = LocalFrameShotPalette.current
     val colorScheme = MaterialTheme.colorScheme
     val context = LocalContext.current.applicationContext
     val files = remember(context) { ImageFiles(context) }
@@ -861,14 +760,9 @@ private fun ArtworkThumbnail(
     }
 
     Box(
-        modifier = modifier.background(
-            Brush.linearGradient(
-                listOf(
-                    palette.surfaceMuted.copy(alpha = 0.52f),
-                    palette.iconWell.copy(alpha = 0.52f),
-                ),
-            ),
-        ),
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         val image = thumbnail
@@ -876,7 +770,7 @@ private fun ArtworkThumbnail(
             Image(
                 bitmap = image,
                 contentDescription = "$title 的预览",
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {
@@ -916,8 +810,10 @@ private fun SettingsHeader(onBack: () -> Unit) {
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = "设置",
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            fontSize = 24.sp,
+            lineHeight = 30.sp,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 0.sp,
             color = colorScheme.onBackground,
         )
     }
@@ -927,34 +823,32 @@ private fun SettingsHeader(onBack: () -> Unit) {
 private fun ThemeSelector(
     settings: UserSettings,
     onChange: (UserSettings) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val haptics = LocalHapticFeedback.current
     val modes = listOf(ThemeMode.SYSTEM, ThemeMode.LIGHT, ThemeMode.DARK)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(24.dp),
-                tone = GlassTone.PANEL,
-            )
-            .padding(5.dp)
+            .glassInsetSurface(RoundedCornerShape(22.dp))
+            .padding(4.dp)
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         modes.forEach { mode ->
             val selected = settings.theme == mode
             val interaction = remember(mode) { MutableInteractionSource() }
-            val contentColor = if (selected) colorScheme.onSurface else colorScheme.onSurfaceVariant
+            val contentColor = if (selected) colorScheme.onPrimaryContainer else colorScheme.onSurfaceVariant
 
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(82.dp)
-                    .liquidGlass(
+                    .heightIn(min = 82.dp)
+                    .glassRowSurface(
                         shape = RoundedCornerShape(18.dp),
-                        tone = if (selected) GlassTone.SELECTED else GlassTone.CLEAR,
+                        selected = selected,
                         interactionSource = interaction,
                     )
                     .selectable(
@@ -988,7 +882,7 @@ private fun ThemeSelector(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                     color = contentColor,
-                    maxLines = 1,
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }

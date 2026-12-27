@@ -293,6 +293,9 @@ class FrameShotViewModel(application: Application) : AndroidViewModel(applicatio
     fun openPhotos(uris: List<Uri>, entry: PhotoEntry = PhotoEntry.PICKER) =
         openPhotos(uris, entry, initialEdit = null)
 
+    internal fun openDemo(style: EditorState) =
+        openPhotos(listOf(files.demoUri(style.template)), PhotoEntry.DEMO, initialEdit = style)
+
     internal fun openAutomaticScreenshot(screenshot: AutomaticScreenshot) =
         openPhotos(
             listOf(screenshot.editSource),

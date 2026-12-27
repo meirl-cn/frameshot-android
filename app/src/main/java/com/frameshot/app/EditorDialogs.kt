@@ -146,8 +146,10 @@ internal fun FrameShotGlassDialog(
             decorFitsSystemWindows = false,
         ),
     ) {
-        val blurred = FrameShotDialogSystemBars(lightBars, blurBehind = true)
-        val scrimColor = Color.Black.copy(alpha = if (blurred) 0.19f else 0.32f)
+        val blurred = frameShotDialogSystemBars(lightBars, blurBehind = true)
+        val scrimColor = MaterialTheme.colorScheme.scrim.copy(
+            alpha = if (blurred) 0.19f else 0.32f,
+        )
         val scrimAlpha by animateFloatAsState(
             targetValue = if (closing) 0f else 1f,
             animationSpec = tween(durationMillis = if (closing) 150 else 180),
@@ -188,7 +190,7 @@ internal fun FrameShotGlassDialog(
                     visibleState = transitionState,
                     enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
                         scaleIn(
-                            initialScale = 0.86f,
+                            initialScale = 0.96f,
                             animationSpec = spring(
                                 dampingRatio = 0.74f,
                                 stiffness = 360f,
@@ -196,7 +198,7 @@ internal fun FrameShotGlassDialog(
                         ),
                     exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
                         scaleOut(
-                            targetScale = 0.9f,
+                            targetScale = 0.96f,
                             animationSpec = tween(
                                 durationMillis = 150,
                                 easing = FastOutSlowInEasing,
@@ -205,6 +207,7 @@ internal fun FrameShotGlassDialog(
                 ) {
                     CompositionLocalProvider(
                         LocalGlassDialogController provides controller,
+                        LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
                     ) {
                         Box(
                             modifier = Modifier
@@ -293,7 +296,7 @@ internal fun FrameShotOverlayDialog(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.32f * scrimAlpha)),
+            .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f * scrimAlpha)),
     ) {
         if (dismissOnClickOutside) {
             Box(
@@ -321,7 +324,7 @@ internal fun FrameShotOverlayDialog(
                 visibleState = transitionState,
                 enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
                     scaleIn(
-                        initialScale = 0.86f,
+                        initialScale = 0.96f,
                         animationSpec = spring(
                             dampingRatio = 0.74f,
                             stiffness = 360f,
@@ -329,7 +332,7 @@ internal fun FrameShotOverlayDialog(
                     ),
                 exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
                     scaleOut(
-                        targetScale = 0.9f,
+                        targetScale = 0.96f,
                         animationSpec = tween(
                             durationMillis = 150,
                             easing = FastOutSlowInEasing,
@@ -338,6 +341,7 @@ internal fun FrameShotOverlayDialog(
             ) {
                 CompositionLocalProvider(
                     LocalGlassDialogController provides controller,
+                    LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,
                 ) {
                     Box(
                         modifier = Modifier
@@ -394,7 +398,7 @@ internal fun ColorDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(shape = previewShape, tone = GlassTone.CLEAR)
+                .glassInsetSurface(previewShape)
                 .padding(5.dp),
         ) {
             Box(
@@ -943,11 +947,17 @@ private fun GlassTextField(
         focusedPlaceholderColor = colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
         unfocusedPlaceholderColor = colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
     )
+    val nested = LocalGlassContentDepth.current > 0
+    val fieldSurface = if (nested) {
+        Modifier.glassInsetSurface(fieldShape)
+    } else {
+        Modifier.liquidGlass(shape = fieldShape, tone = GlassTone.CLEAR)
+    }
 
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        modifier = modifier.liquidGlass(shape = fieldShape, tone = GlassTone.CLEAR),
+        modifier = modifier.then(fieldSurface),
         enabled = true,
         label = { Text(label) },
         placeholder = placeholder?.let { text -> { Text(text) } },

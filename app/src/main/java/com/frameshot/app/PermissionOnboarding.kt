@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -147,10 +148,7 @@ internal fun PermissionOnboardingDialog(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tone = GlassTone.CLEAR,
-                    ),
+                    .tonalIconWell(RoundedCornerShape(16.dp), accent = true),
                 contentAlignment = Alignment.Center,
             ) {
                 FrameGlyph(
@@ -301,35 +299,31 @@ internal fun PermissionOnboardingDialog(
         }
 
         if (needsSettingsHint) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tone = GlassTone.CLEAR,
-                    )
+                    .glassInsetSurface(RoundedCornerShape(16.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
                     text = "若系统未弹出授权框，可前往应用设置手动开启。",
-                    modifier = Modifier.weight(1f),
                     style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )
-                Text(
-                    text = "去设置",
-                    modifier = Modifier.clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        role = Role.Button,
-                        onClick = { openBackgroundAppDetails(context) },
-                    ),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colorScheme.primary,
-                )
+                Spacer(modifier = Modifier.height(4.dp))
+                GlassButton(
+                    onClick = { openBackgroundAppDetails(context) },
+                    modifier = Modifier.align(Alignment.End),
+                    shape = RoundedCornerShape(14.dp),
+                    tone = GlassTone.CLEAR,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text(
+                        text = "去设置",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         }
 
@@ -412,10 +406,7 @@ internal fun PermissionAccessCard(
         Box(
             modifier = Modifier
                 .size(42.dp)
-                .liquidGlass(
-                    shape = RoundedCornerShape(14.dp),
-                    tone = GlassTone.CLEAR,
-                ),
+                .tonalIconWell(RoundedCornerShape(14.dp), accent = true),
             contentAlignment = Alignment.Center,
         ) {
             FrameGlyph(
@@ -458,49 +449,81 @@ private fun PermissionRow(
     trailing: @Composable () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
+    val stacked = LocalDensity.current.fontScale > 1.35f
+    val rowModifier = Modifier
+        .fillMaxWidth()
+        .glassRowSurface(
+            shape = RoundedCornerShape(20.dp),
+            selected = granted,
+        )
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(20.dp),
-                tone = if (granted) GlassTone.SELECTED else GlassTone.CLEAR,
-            )
-            .padding(horizontal = 12.dp, vertical = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .liquidGlass(
-                    shape = RoundedCornerShape(13.dp),
-                    tone = GlassTone.CLEAR,
-                ),
-            contentAlignment = Alignment.Center,
+    if (stacked) {
+        Column(
+            modifier = rowModifier.padding(horizontal = 12.dp, vertical = 11.dp),
         ) {
-            FrameGlyph(
-                glyph = glyph,
-                modifier = Modifier.size(21.dp),
-                tint = if (granted) colorScheme.primary else colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PermissionGlyph(glyph, granted)
+                Spacer(modifier = Modifier.width(11.dp))
+                PermissionCopy(title, description)
+            }
+            Spacer(modifier = Modifier.height(9.dp))
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                trailing()
+            }
         }
-        Spacer(modifier = Modifier.width(11.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = colorScheme.onSurface,
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = colorScheme.onSurfaceVariant,
-            )
+    } else {
+        Row(
+            modifier = rowModifier.padding(horizontal = 12.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PermissionGlyph(glyph, granted)
+            Spacer(modifier = Modifier.width(11.dp))
+            PermissionCopy(title, description)
+            Spacer(modifier = Modifier.width(8.dp))
+            trailing()
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        trailing()
+    }
+}
+
+@Composable
+private fun PermissionGlyph(glyph: Glyph, granted: Boolean) {
+    val colorScheme = MaterialTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .size(40.dp)
+            .tonalIconWell(RoundedCornerShape(13.dp), accent = granted),
+        contentAlignment = Alignment.Center,
+    ) {
+        FrameGlyph(
+            glyph = glyph,
+            modifier = Modifier.size(21.dp),
+            tint = if (granted) colorScheme.primary else colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun androidx.compose.foundation.layout.RowScope.PermissionCopy(
+    title: String,
+    description: String,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Column(modifier = Modifier.weight(1f)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = colorScheme.onSurface,
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodySmall,
+            color = colorScheme.onSurfaceVariant,
+        )
     }
 }
 

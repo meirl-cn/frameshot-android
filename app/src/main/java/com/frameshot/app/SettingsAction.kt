@@ -15,7 +15,7 @@ internal fun SettingsActionButton(
     compact: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val buttonSize = if (compact) 36.dp else 48.dp
+    val buttonSize = if (compact) 40.dp else 48.dp
     val glyphSize = if (compact) 20.dp else 22.dp
 
     GlassIconButton(

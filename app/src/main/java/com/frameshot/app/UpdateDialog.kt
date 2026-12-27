@@ -51,10 +51,7 @@ internal fun UpdateAvailableDialog(
             Box(
                 modifier = Modifier
                     .size(46.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tone = GlassTone.CLEAR,
-                    ),
+                    .tonalIconWell(RoundedCornerShape(16.dp), accent = true),
                 contentAlignment = Alignment.Center,
             ) {
                 UpdateDownloadIcon(
@@ -124,10 +121,7 @@ internal fun UpdateAvailableDialog(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .liquidGlass(
-                    shape = RoundedCornerShape(18.dp),
-                    tone = GlassTone.CLEAR,
-                )
+                .glassInsetSurface(RoundedCornerShape(18.dp))
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         ) {
             val sourceHint = if (release.fromCache) {

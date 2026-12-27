@@ -118,10 +118,10 @@ private val ProductFeatures = listOf(
 internal fun AboutScreen(
     contentPadding: PaddingValues,
     onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
     updateState: UpdateUiState = UpdateUiState(),
     onCheckUpdate: () -> Unit = {},
     onOpenSponsor: () -> Unit = {},
-    modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier.fillMaxSize(),
@@ -133,7 +133,7 @@ internal fun AboutScreen(
                 .fillMaxHeight()
                 .align(Alignment.TopCenter),
             contentPadding = contentPadding,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
         ) {
             item {
                 AboutHeader(onSettings = onSettings)
@@ -142,14 +142,10 @@ internal fun AboutScreen(
                 IdentityCard()
             }
             item {
-                UpdateCard(
+                AboutActionSection(
                     state = updateState,
                     onCheck = onCheckUpdate,
-                )
-            }
-            item {
-                SponsorCard(
-                    onClick = onOpenSponsor,
+                    onSponsor = onOpenSponsor,
                 )
             }
             item {
@@ -172,9 +168,7 @@ private fun AboutHeader(onSettings: () -> Unit) {
         Text(
             text = "关于",
             modifier = Modifier.weight(1f),
-            style = MaterialTheme.typography.headlineLarge,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.3).sp,
+            style = MaterialTheme.typography.headlineSmall,
             color = colorScheme.onBackground,
         )
         SettingsActionButton(onClick = onSettings)
@@ -183,71 +177,49 @@ private fun AboutHeader(onSettings: () -> Unit) {
 
 @Composable
 private fun IdentityCard() {
-    val colorScheme = MaterialTheme.colorScheme
-    val cardShape = RoundedCornerShape(32.dp)
-    val plateShape = RoundedCornerShape(25.dp)
-    val iconShape = RoundedCornerShape(18.dp)
-
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .liquidGlass(
-                shape = cardShape,
-                tone = GlassTone.PANEL,
-                elevated = true,
-            ),
+    val colors = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 22.dp, vertical = 22.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(96.dp)
-                    .liquidGlass(shape = plateShape, tone = GlassTone.CLEAR)
-                    .padding(10.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_launcher),
-                    contentDescription = "壳图应用图标",
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(iconShape),
-                )
-            }
+        Image(
+            painter = painterResource(R.drawable.ic_launcher),
+            contentDescription = null,
+            modifier = Modifier.size(80.dp),
+            contentScale = ContentScale.Fit,
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "壳图 FrameShot",
+            style = MaterialTheme.typography.headlineSmall,
+            color = colors.onBackground,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "版本 ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.onSurfaceVariant,
+        )
+    }
+}
 
-            Spacer(modifier = Modifier.height(14.dp))
-
-            Text(
-                text = "壳图 FrameShot",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.2).sp,
-                color = colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-
-            Spacer(modifier = Modifier.height(3.dp))
-
-            Text(
-                text = "版本 ${BuildConfig.VERSION_NAME}",
-                style = MaterialTheme.typography.labelMedium,
-                color = colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
-            )
-
-            Spacer(modifier = Modifier.height(10.dp))
-
-            Text(
-                text = "轻量、精致的截图加壳工具。",
-                modifier = Modifier.widthIn(max = 310.dp),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
-        }
+@Composable
+private fun AboutActionSection(
+    state: UpdateUiState,
+    onCheck: () -> Unit,
+    onSponsor: () -> Unit,
+) {
+    GlassGroup(
+        shape = RoundedCornerShape(28.dp),
+        elevated = true,
+    ) {
+        UpdateCard(
+            state = state,
+            onCheck = onCheck,
+        )
+        GlassGroupDivider()
+        SponsorCard(onClick = onSponsor)
     }
 }
 
@@ -256,31 +228,19 @@ private fun ProductInfoSection() {
     val colorScheme = MaterialTheme.colorScheme
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            text = "产品信息",
+        GlassSectionHeader(
+            title = "产品信息",
             modifier = Modifier.padding(start = 4.dp),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = colorScheme.onBackground,
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .liquidGlass(
-                    shape = RoundedCornerShape(28.dp),
-                    tone = GlassTone.PANEL,
-                    elevated = true,
-                ),
+        GlassGroup(
+            shape = RoundedCornerShape(28.dp),
+            elevated = true,
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 ProductFeatures.forEachIndexed { index, feature ->
                     if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(horizontal = 18.dp),
-                            thickness = 1.dp,
-                            color = colorScheme.outlineVariant.copy(alpha = 0.72f),
-                        )
+                        GlassGroupDivider()
                     }
                     ProductFeatureRow(feature = feature)
                 }
@@ -303,10 +263,7 @@ private fun ProductFeatureRow(feature: ProductFeature) {
         Box(
             modifier = Modifier
                 .size(44.dp)
-                .liquidGlass(
-                    shape = RoundedCornerShape(15.dp),
-                    tone = GlassTone.CLEAR,
-                ),
+                .tonalIconWell(RoundedCornerShape(15.dp)),
             contentAlignment = Alignment.Center,
         ) {
             AboutGlyphIcon(
@@ -352,13 +309,11 @@ private fun UpdateCard(
     val metadata = updateMetadataText(state)
     val hasActiveFailure = state.failureType != null && !state.checking
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(
-                shape = RoundedCornerShape(28.dp),
-                tone = GlassTone.PANEL,
-                elevated = true,
+            .glassRowSurface(
+                shape = RoundedCornerShape(24.dp),
                 interactionSource = interactionSource,
             )
             .clickable(
@@ -372,81 +327,74 @@ private fun UpdateCard(
                 },
             )
             .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .tonalIconWell(RoundedCornerShape(16.dp), accent = true),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tone = GlassTone.CLEAR,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (state.checking) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = colorScheme.primary,
-                        strokeWidth = 2.4.dp,
-                    )
-                } else {
-                    AboutGlyphIcon(
-                        glyph = AboutGlyph.Download,
-                        tint = colorScheme.primary,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-            }
-
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "应用更新",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
+            if (state.checking) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    color = colorScheme.primary,
+                    strokeWidth = 2.4.dp,
                 )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (hasActiveFailure) {
-                        colorScheme.error.copy(alpha = 0.92f)
-                    } else {
-                        colorScheme.onSurfaceVariant
-                    },
-                )
-                if (metadata != null) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = metadata,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (hasActiveFailure) {
-                            colorScheme.error.copy(alpha = 0.82f)
-                        } else {
-                            colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
-                        },
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .liquidGlass(shape = CircleShape, tone = GlassTone.CLEAR),
-                contentAlignment = Alignment.Center,
-            ) {
+            } else {
                 AboutGlyphIcon(
-                    glyph = AboutGlyph.ArrowRight,
+                    glyph = AboutGlyph.Download,
                     tint = colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
+        }
+
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "应用更新",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (hasActiveFailure) {
+                    colorScheme.error.copy(alpha = 0.92f)
+                } else {
+                    colorScheme.onSurfaceVariant
+                },
+            )
+            if (metadata != null) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = metadata,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (hasActiveFailure) {
+                        colorScheme.error.copy(alpha = 0.82f)
+                    } else {
+                        colorScheme.onSurfaceVariant.copy(alpha = 0.74f)
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .tonalIconWell(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            AboutGlyphIcon(
+                glyph = AboutGlyph.ArrowRight,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -486,15 +434,12 @@ private fun SponsorCard(onClick: () -> Unit) {
     val colorScheme = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
     val haptics = LocalHapticFeedback.current
-    val cardShape = RoundedCornerShape(28.dp)
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .liquidGlass(
-                shape = cardShape,
-                tone = GlassTone.PANEL,
-                elevated = true,
+            .glassRowSurface(
+                shape = RoundedCornerShape(24.dp),
                 interactionSource = interactionSource,
             )
             .clickable(
@@ -507,55 +452,48 @@ private fun SponsorCard(onClick: () -> Unit) {
                 },
             )
             .padding(horizontal = 16.dp, vertical = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            verticalAlignment = Alignment.CenterVertically,
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .tonalIconWell(RoundedCornerShape(16.dp), accent = true),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .liquidGlass(
-                        shape = RoundedCornerShape(16.dp),
-                        tone = GlassTone.CLEAR,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                AboutGlyphIcon(
-                    glyph = AboutGlyph.Heart,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(24.dp),
-                )
-            }
+            AboutGlyphIcon(
+                glyph = AboutGlyph.Heart,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(24.dp),
+            )
+        }
 
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "赞助我们",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = colorScheme.onSurface,
-                )
-                Spacer(modifier = Modifier.height(3.dp))
-                Text(
-                    text = "如果壳图对你有帮助，欢迎支持后续开发。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colorScheme.onSurfaceVariant,
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "赞助我们",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colorScheme.onSurface,
+            )
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = "如果壳图对你有帮助，欢迎支持后续开发。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colorScheme.onSurfaceVariant,
+            )
+        }
 
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .liquidGlass(shape = CircleShape, tone = GlassTone.CLEAR),
-                contentAlignment = Alignment.Center,
-            ) {
-                AboutGlyphIcon(
-                    glyph = AboutGlyph.ArrowRight,
-                    tint = colorScheme.primary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .tonalIconWell(CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            AboutGlyphIcon(
+                glyph = AboutGlyph.ArrowRight,
+                tint = colorScheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
         }
     }
 }
@@ -621,10 +559,7 @@ private fun SponsorQrPickerContent(
         Box(
             modifier = Modifier
                 .size(46.dp)
-                .liquidGlass(
-                    shape = RoundedCornerShape(16.dp),
-                    tone = GlassTone.CLEAR,
-                ),
+                .tonalIconWell(RoundedCornerShape(16.dp), accent = true),
             contentAlignment = Alignment.Center,
         ) {
             AboutGlyphIcon(
@@ -713,10 +648,8 @@ private fun SponsorQrItem(
             val interactionSource = remember { MutableInteractionSource() }
             Box(
                 modifier = tileModifier
-                    .liquidGlass(
+                    .glassRowSurface(
                         shape = tileShape,
-                        tone = GlassTone.CLEAR,
-                        elevated = true,
                         interactionSource = interactionSource,
                     )
                     .clickable(
@@ -759,7 +692,7 @@ private fun SponsorQrItem(
             val description = stringResource(R.string.sponsor_qr_missing_description, label)
             Box(
                 modifier = tileModifier
-                    .liquidGlass(shape = tileShape, tone = GlassTone.CLEAR)
+                    .glassInsetSurface(tileShape)
                     .clearAndSetSemantics {
                         contentDescription = description
                     }

@@ -1,7 +1,7 @@
 {
   "name": "壳图 FrameShot",
   "short_name": "壳图",
-  "description": "Android 截图加壳与液态玻璃主题工具",
+  "description": "Android 截图自动加壳与手机、平板样机生成器",
   "lang": "zh-CN",
   "start_url": "./",
   "scope": "./",

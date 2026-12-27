@@ -2,6 +2,7 @@ package com.frameshot.app
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -27,8 +28,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
@@ -46,6 +50,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,69 +91,88 @@ internal fun <T> GlassNavigation(
     horizontalItems: Boolean = false
 ) {
     val colors = MaterialTheme.colorScheme
+    val fontScale = LocalDensity.current.fontScale
+    val largeText = fontScale > 1.4f
+    val tabInteractions = remember(items.size) {
+        List(items.size) { MutableInteractionSource() }
+    }
+    val selectedIndex = items.indexOf(selected).coerceAtLeast(0)
+    val lensStretch = remember { Animatable(1f) }
+    var hasSettledInitialLens by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedIndex) {
+        if (!hasSettledInitialLens) {
+            hasSettledInitialLens = true
+            return@LaunchedEffect
+        }
+        lensStretch.snapTo(1.075f)
+        lensStretch.animateTo(
+            targetValue = 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 460f),
+        )
+    }
 
     BoxWithConstraints(
         modifier.height(if (horizontalItems) mainGlassNavigationHeight else editorGlassNavigationHeight)
             .liquidGlassLens(CircleShape, sceneLayer, sceneOrigin)
             .selectableGroup()
-            .padding(horizontal = 5.dp, vertical = 4.dp)
+            .padding(horizontal = 6.dp, vertical = if (largeText) 2.dp else 5.dp)
     ) {
         val slotWidth = maxWidth / items.size
         val indicator by animateDpAsState(
-            targetValue = slotWidth * items.indexOf(selected).coerceAtLeast(0),
-            animationSpec = spring(stiffness = 515f, dampingRatio = 0.70f),
+            targetValue = slotWidth * selectedIndex,
+            animationSpec = spring(stiffness = 520f, dampingRatio = 0.76f),
             label = "toolSelection"
         )
+        val activeInteraction = tabInteractions.getOrNull(selectedIndex)
         Box(
-            Modifier.offset { IntOffset(indicator.roundToPx(), 0) }.width(slotWidth).fillMaxHeight()
-                .padding(horizontal = 1.dp)
-                .liquidGlass(CircleShape, GlassTone.SELECTED)
+            Modifier.offset { IntOffset(indicator.roundToPx(), 0) }
+                .width(slotWidth)
+                .fillMaxHeight()
+                .padding(horizontal = 2.dp)
+                .graphicsLayer {
+                    scaleX = lensStretch.value
+                    scaleY = 1f - (lensStretch.value - 1f) * 0.55f
+                    transformOrigin = TransformOrigin.Center
+                }
+                .liquidGlass(
+                    shape = CircleShape,
+                    tone = GlassTone.NAV_SELECTED,
+                    interactionSource = activeInteraction,
+                )
         )
         Row(Modifier.fillMaxSize()) {
-            items.forEach { item ->
-                val active = item == selected
+            items.forEachIndexed { index, item ->
+                val active = index == selectedIndex
                 val ink by animateColorAsState(
-                    if (active) colors.primary else colors.onSurface,
+                    if (active) colors.onPrimaryContainer else colors.onSurface,
                     label = "toolTint"
                 )
-                val interaction = remember { MutableInteractionSource() }
+                val interaction = tabInteractions[index]
                 val pressed by interaction.collectIsPressedAsState()
                 val iconScale by animateFloatAsState(
-                    targetValue = if (pressed) 0.88f else if (active) 1.08f else 1f,
-                    animationSpec = spring(stiffness = 540f, dampingRatio = 0.68f),
+                    targetValue = if (pressed) 0.96f else if (active) 1.04f else 1f,
+                    animationSpec = spring(stiffness = 560f, dampingRatio = 0.72f),
                     label = "tabPress"
                 )
-                val iconSize = Modifier.size(21.dp).graphicsLayer {
+                val iconSize = Modifier.size(if (horizontalItems) 20.dp else 21.dp).graphicsLayer {
                     scaleX = iconScale
                     scaleY = iconScale
                 }
-                val tab = Modifier.weight(1f).fillMaxHeight().graphicsLayer {
-                    scaleX = if (pressed) iconScale * 0.28f + 0.72f else 1f
-                    scaleY = scaleX
-                }
+                val tab = Modifier.weight(1f)
+                    .fillMaxHeight()
                     .selectable(
                         selected = active, role = Role.Tab, interactionSource = interaction,
                         indication = null, onClick = { onSelect(item) }
                     )
-                if (horizontalItems) {
-                    Column(
-                        tab.padding(horizontal = 8.dp, vertical = 2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        icon(item, ink, iconSize)
-                        Spacer(Modifier.height(1.dp))
-                        GlassTabLabel(label(item), ink, active, wideTab = true)
-                    }
-                } else {
-                    Column(
-                        tab,
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        icon(item, ink, iconSize)
-                        GlassTabLabel(label(item), ink, active)
-                    }
+                Column(
+                    tab,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    icon(item, ink, iconSize)
+                    Spacer(Modifier.height(if (largeText) 1.dp else 2.dp))
+                    GlassTabLabel(label(item), ink, active, wideTab = horizontalItems)
                 }
             }
         }
@@ -155,10 +180,10 @@ internal fun <T> GlassNavigation(
 }
 
 @Composable
-private fun GlassTabLabel(label: String, ink: Color, active: Boolean, wideTab: Boolean = false) {
+private fun GlassTabLabel(label: String, ink: Color, active: Boolean, wideTab: Boolean) {
     Text(
         text = label, color = ink, fontSize = if (wideTab) 12.sp else 10.sp,
-        lineHeight = 14.sp,
+        lineHeight = if (wideTab) 13.sp else 12.sp,
         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
         maxLines = 1, overflow = TextOverflow.Ellipsis
     )
