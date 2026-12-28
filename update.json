@@ -1,9 +1,10 @@
 {
-  "versionCode": 18,
-  "versionName": "1.2.15",
-  "downloadUrl": "https://meirl.cn/wp-content/uploads/FrameShot-1.2.15-release.apk ",
+  "versionCode": 19,
+  "versionName": "1.2.16",
+  "downloadUrl": "https://github.com/meirl-cn/frameshot-android/releases/download/v1.2.16/FrameShot-1.2.16-release.apk",
   "changelog": [
-    "修复了一些已知bug",
-    "解决了一些提出bug的人"
+    "截图悬浮预览小窗全新重构：独立玻璃配色、局部毛玻璃、极简图标与圆形关闭按钮",
+    "参数调节面板支持下拉收起、上拉展开，面板顶边跟手移动且抓手不再跳动",
+    "关闭自动截图控件的额外背景，修复悬浮预览窗口定位"
   ]
 }
