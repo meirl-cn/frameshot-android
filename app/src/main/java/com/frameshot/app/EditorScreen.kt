@@ -3,6 +3,7 @@ package com.frameshot.app
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -49,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -126,7 +128,8 @@ internal fun EditorScreen(
     val sceneLayer = if (liveGlass && liveGlassSupported) rememberGraphicsLayer() else null
     var sceneOrigin by remember { mutableStateOf(Offset.Zero) }
     val hapticFeedback = LocalHapticFeedback.current
-    val fontScale = LocalDensity.current.fontScale
+    val density = LocalDensity.current
+    val fontScale = density.fontScale
     val largeText = fontScale > 1.35f
     val editorInsets = WindowInsets.safeDrawing.union(
         WindowInsets.mandatorySystemGestures.only(WindowInsetsSides.Bottom)
@@ -167,10 +170,63 @@ internal fun EditorScreen(
                     .coerceAtLeast(268.dp)
                     .coerceAtMost(356.dp)
                 val expandedControlWidth = minOf(idealControlWidth, maxControlWidth)
-                val panelHeight by animateDpAsState(
-                    targetValue = if (parametersExpanded) portraitPanelHeight else collapsedPanelHeight,
-                    animationSpec = spring(dampingRatio = 0.84f, stiffness = 420f),
-                    label = "editorPanelHeight",
+                val expandedPanelHeightPx = with(density) { portraitPanelHeight.toPx() }
+                val collapsedPanelHeightPx = with(density) { collapsedPanelHeight.toPx() }
+                var panelHeightPx by remember {
+                    mutableFloatStateOf(
+                        if (parametersExpanded) expandedPanelHeightPx else collapsedPanelHeightPx,
+                    )
+                }
+                var panelDragging by remember { mutableStateOf(false) }
+                LaunchedEffect(
+                    parametersExpanded,
+                    expandedPanelHeightPx,
+                    collapsedPanelHeightPx,
+                    panelDragging,
+                ) {
+                    if (!panelDragging) {
+                        val targetHeightPx = if (parametersExpanded) {
+                            expandedPanelHeightPx
+                        } else {
+                            collapsedPanelHeightPx
+                        }
+                        animate(
+                            initialValue = panelHeightPx,
+                            targetValue = targetHeightPx,
+                            animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
+                        ) { value, _ ->
+                            if (!panelDragging) panelHeightPx = value
+                        }
+                    }
+                }
+                val panelHeight = with(density) { panelHeightPx.toDp() }
+                val panelContentVisible =
+                    parametersExpanded || panelHeightPx > collapsedPanelHeightPx + 0.5f
+                val panelDragCallbacks = EditorPanelDragCallbacks(
+                    onStart = { panelDragging = true },
+                    onDrag = { dragY ->
+                        panelHeightPx = (panelHeightPx - dragY).coerceIn(
+                            collapsedPanelHeightPx,
+                            expandedPanelHeightPx,
+                        )
+                    },
+                    onEnd = { velocityY ->
+                        val flingThreshold = with(density) { 900.dp.toPx() }
+                        val targetExpanded = when {
+                            velocityY <= -flingThreshold -> true
+                            velocityY >= flingThreshold -> false
+                            else -> panelHeightPx >
+                                (expandedPanelHeightPx + collapsedPanelHeightPx) * 0.5f
+                        }
+                        panelDragging = false
+                        if (targetExpanded != parametersExpanded) {
+                            parametersExpanded = targetExpanded
+                            true
+                        } else {
+                            false
+                        }
+                    },
+                    onCancel = { panelDragging = false },
                 )
                 val controlWidth by animateDpAsState(
                     targetValue = if (parametersExpanded) expandedControlWidth else 72.dp,
@@ -263,6 +319,8 @@ internal fun EditorScreen(
                                 ),
                             expanded = parametersExpanded,
                             onToggleExpanded = { parametersExpanded = !parametersExpanded },
+                            contentVisible = panelContentVisible,
+                            panelDragCallbacks = panelDragCallbacks,
                         )
                         Spacer(Modifier.height(navigationReserve))
                     }

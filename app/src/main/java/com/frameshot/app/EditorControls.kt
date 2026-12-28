@@ -15,6 +15,7 @@ import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -55,6 +56,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,6 +65,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
@@ -81,6 +85,13 @@ private val PresetRowShape = RoundedCornerShape(18.dp)
 private val MenuPanelShape = RoundedCornerShape(20.dp)
 private val InfoNoteShape = RoundedCornerShape(16.dp)
 
+internal data class EditorPanelDragCallbacks(
+    val onStart: () -> Unit,
+    val onDrag: (Float) -> Unit,
+    val onEnd: (Float) -> Boolean,
+    val onCancel: () -> Unit,
+)
+
 @Composable
 internal fun EditorControls(
     tool: EditorTool,
@@ -93,6 +104,8 @@ internal fun EditorControls(
     expanded: Boolean = true,
     onToggleExpanded: () -> Unit = {},
     compactRail: Boolean = false,
+    contentVisible: Boolean = expanded,
+    panelDragCallbacks: EditorPanelDragCallbacks? = null,
 ) {
     val scrollStates = remember { EditorTool.entries.associateWith { ScrollState(0) } }
     var deviceFamily by remember { mutableStateOf(session.edit.template.browseFamily) }
@@ -146,8 +159,9 @@ internal fun EditorControls(
                 summary = editorControlSummary(tool, edit),
                 expanded = expanded,
                 onToggleExpanded = onToggleExpanded,
+                panelDragCallbacks = panelDragCallbacks,
             )
-            if (expanded) {
+            if (contentVisible) {
                 AnimatedContent(
                     targetState = tool,
                     transitionSpec = {
@@ -200,13 +214,68 @@ private fun EditorControlHeader(
     summary: String,
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
+    panelDragCallbacks: EditorPanelDragCallbacks?,
 ) {
     val colors = MaterialTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
-    Column(Modifier.fillMaxWidth().padding(top = 7.dp)) {
+    val density = LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+    val currentExpanded = rememberUpdatedState(expanded)
+    val currentOnToggleExpanded = rememberUpdatedState(onToggleExpanded)
+    val currentPanelDragCallbacks = rememberUpdatedState(panelDragCallbacks)
+    val toggleThreshold = with(density) { 24.dp.toPx() }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                val velocityTracker = VelocityTracker()
+                var totalDrag = 0f
+
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        totalDrag = 0f
+                        velocityTracker.resetTracking()
+                        currentPanelDragCallbacks.value?.onStart()
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        totalDrag += dragAmount
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        currentPanelDragCallbacks.value?.onDrag(dragAmount)
+                    },
+                    onDragCancel = {
+                        currentPanelDragCallbacks.value?.onCancel()
+                    },
+                    onDragEnd = {
+                        val callbacks = currentPanelDragCallbacks.value
+                        if (callbacks != null) {
+                            val velocityY = velocityTracker.calculateVelocity().y
+                            if (callbacks.onEnd(velocityY)) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        } else {
+                            val shouldToggle = if (currentExpanded.value) {
+                                totalDrag >= toggleThreshold
+                            } else {
+                                totalDrag <= -toggleThreshold
+                            }
+                            if (shouldToggle) {
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                currentOnToggleExpanded.value()
+                            }
+                        }
+                    },
+                )
+            }
+            .padding(top = 7.dp),
+    ) {
         Box(
             Modifier
                 .align(Alignment.CenterHorizontally)
+                .semantics {
+                    contentDescription = if (expanded) "下滑收起参数区" else "上滑展开参数区"
+                }
                 .width(34.dp)
                 .height(4.dp)
                 .background(colors.onSurface.copy(alpha = 0.18f), CircleShape),

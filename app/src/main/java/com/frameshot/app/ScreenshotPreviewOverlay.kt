@@ -6,7 +6,6 @@ import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
-import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -133,7 +132,7 @@ internal class ScreenshotPreviewOverlay(
     private var closing = false
     private var persistentPreview = false
     private var draftPending = false
-    private var entryAnimatedViews: List<View> = emptyList()
+    private var cardMotion: PreviewOverlayWindowMotion? = null
     private var screenBackdrop: Bitmap? = null
     private var backdropCrop: Bitmap? = null
     private var backdropKey: String? = null
@@ -159,9 +158,8 @@ internal class ScreenshotPreviewOverlay(
             Log.w(TAG, "Could not read preview theme settings", failure)
             null
         }
-        val appearance = userSettings ?: UserSettings()
-        val palette = PreviewPalette.forSettings(context, appearance)
         val glass = (userSettings?.previewGlass ?: glassSettings).normalized()
+        val palette = PreviewPalette.forAppearance(context, glass.appearance)
 
         dismiss(animated = false, rescan = false)
         screenBackdrop = backdropBitmap
@@ -169,24 +167,36 @@ internal class ScreenshotPreviewOverlay(
         draftPending = persistentPreview
         val previewFirst = persistentPreview
         val density = context.resources.displayMetrics.density
-        val root = SwipeDismissFrameLayout(context).apply {
-            setPadding(
-                dp(SHADOW_ROOM_DP),
-                dp(SHADOW_ROOM_DP),
-                dp(SHADOW_ROOM_DP),
-                dp(SHADOW_ROOM_DP),
-            )
-            clipToPadding = false
-            clipChildren = false
-        }
+        lateinit var chrome: PreviewOverlayChrome
         var closeRequested = false
         var onCloseFailed: (() -> Unit)? = null
-        fun requestClose(fromSwipe: Boolean = false) {
-            if (card !== root || closing || closeRequested) return
+
+        fun setControlsEnabled(enabled: Boolean) {
+            chrome.setControlsEnabled(enabled)
+            cardMotion?.setEnabled(enabled && !closeRequested)
+        }
+
+        fun updateHeader(
+            titleText: String,
+            subtitleText: String? = null,
+            subtitleColor: Int = palette.textSecondary,
+            titleColor: Int = palette.textPrimary,
+            animate: Boolean = true,
+        ) {
+            chrome.updateHeader(
+                titleText = titleText,
+                subtitleText = subtitleText,
+                subtitleColor = subtitleColor,
+                titleColor = titleColor,
+                animate = animate,
+            )
+        }
+
+        fun requestClose() {
+            if (card !== chrome.root || closing || closeRequested) return
             closeRequested = true
             handler.removeCallbacks(timeout)
             updateCardControls?.invoke(false)
-            root.gesturesEnabled = false
             if (previewFirst && draftPending) {
                 // Closing only hides the floating preview. The draft remains pending until
                 // the user explicitly discards it or confirms save in the editor.
@@ -200,72 +210,23 @@ internal class ScreenshotPreviewOverlay(
                         Log.w(TAG, "Could not defer screenshot draft", failure)
                         false
                     }
-                    if (card !== root || closing) return@launch
+                    if (card !== chrome.root || closing) return@launch
                     if (deferred) {
                         draftPending = false
-                        dismiss(fromStartEdge = fromSwipe)
+                        dismiss()
                     } else {
                         val restore = onCloseFailed
                         if (restore != null) {
                             restore()
                         } else {
                             closeRequested = false
-                            (root as SwipeDismissFrameLayout).settleBack()
                             updateCardControls?.invoke(true)
                         }
                     }
                 }
             } else {
-                dismiss(fromStartEdge = fromSwipe)
+                dismiss()
             }
-        }
-        root.onGestureStart = {
-            handler.removeCallbacks(timeout)
-            root.animate().cancel()
-            root.alpha = 1f
-            root.translationY = 0f
-            root.scaleX = 1f
-            root.scaleY = 1f
-        }
-        root.onGestureCancel = {
-            if (card === root && !closing && !closeRequested) moveTimeout()
-        }
-        root.onSwipedLeft = { requestClose(fromSwipe = true) }
-        val panelRadius = dpf(glass.cornerRadiusDp)
-        val glassDrawable = LiquidGlassDrawable(
-            palette = palette,
-            settings = glass,
-            role = GlassRole.PANEL,
-            shape = GlassShape.ROUNDED,
-            cornerRadius = panelRadius,
-            density = density,
-        )
-        val backdropLayer = LayerDrawable(
-            arrayOf(ColorDrawable(Color.TRANSPARENT), glassDrawable),
-        ).apply {
-            setLayerGravity(0, Gravity.FILL)
-            setLayerGravity(1, Gravity.FILL)
-        }
-        val panel = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            background = backdropLayer
-            setPadding(dp(11), 0, dp(11), dp(11))
-            outlineProvider = roundedOutlineProvider(panelRadius)
-            clipToOutline = true
-            elevation = dpf(10f * glass.shadowStrength)
-            val shadow = scaleAlpha(palette.shadow, glass.shadowStrength)
-            outlineAmbientShadowColor = shadow
-            outlineSpotShadowColor = shadow
-        }
-        root.addView(
-            panel,
-            FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-        panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
-            updatePanelBackdrop(panel, backdropLayer, backdropBitmap, glass)
         }
 
         val initialTitle = if (previewFirst) "加壳预览 · 待保存" else "已加壳并保存"
@@ -279,126 +240,9 @@ internal class ScreenshotPreviewOverlay(
         } else {
             screenshot.sourceCleanup.previewSubtitleColor(palette)
         }
-        val title = label(initialTitle, palette.textPrimary, 14f).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            enableAutoSize(12, 14)
-        }
-        val subtitle = label(initialSubtitle, initialSubtitleColor, 10.5f, medium = false).apply {
-            gravity = Gravity.START or Gravity.CENTER_VERTICAL
-            maxLines = 2
-            ellipsize = TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.03f)
-            visibility = if (initialSubtitle.isEmpty()) View.GONE else View.VISIBLE
-        }
-        val headerText = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(4), dp(2), dp(2), dp(2))
-            addView(
-                title,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ),
-            )
-            addView(
-                subtitle,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply {
-                    topMargin = dp(2)
-                },
-            )
-        }
-        val closeButton = ImageView(context).apply {
-            setImageResource(R.drawable.ic_close_glass)
-            imageTintList = ColorStateList.valueOf(palette.closeGlyph)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(14), dp(14), dp(14), dp(14))
-            contentDescription = "关闭截图预览"
-            isClickable = true
-            isFocusable = true
-            background = circularRipple(palette.ripple)
-            addPressMotion(0.98f, pressedRotation = 0f)
-            setOnClickListener { requestClose() }
-        }
-        val header = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            minimumHeight = dp(48)
-            addView(
-                headerText,
-                LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f),
-            )
-            addView(closeButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-        }
-        panel.addView(
-            header,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT,
-            ),
-        )
-
-        fun updateHeader(
-            titleText: String,
-            subtitleText: String? = null,
-            subtitleColor: Int = palette.textSecondary,
-            titleColor: Int = palette.textPrimary,
-            animate: Boolean = true,
-        ) {
-            title.animate().cancel()
-            title.text = titleText
-            title.setTextColor(titleColor)
-            if (animate && animationsEnabled()) {
-                title.alpha = 0.6f
-                title.animate().alpha(1f)
-                    .setDuration(HEADER_FADE_DURATION_MS)
-                    .setInterpolator(DecelerateInterpolator())
-                    .start()
-            } else {
-                title.alpha = 1f
-            }
-
-            subtitle.animate().cancel()
-            if (subtitleText != null) {
-                val textChanged = subtitle.text.toString() != subtitleText
-                val entering = subtitle.visibility != View.VISIBLE
-                subtitle.text = subtitleText
-                subtitle.setTextColor(subtitleColor)
-                if (entering) {
-                    subtitle.visibility = View.VISIBLE
-                    if (animate && animationsEnabled()) {
-                        subtitle.alpha = 0f
-                        subtitle.translationY = dp(3).toFloat()
-                        subtitle.animate().alpha(1f).translationY(0f)
-                            .setDuration(SUBTITLE_DURATION_MS)
-                            .setInterpolator(DecelerateInterpolator())
-                            .start()
-                    } else {
-                        subtitle.alpha = 1f
-                        subtitle.translationY = 0f
-                    }
-                } else if (textChanged && animate && animationsEnabled()) {
-                    subtitle.alpha = 0.6f
-                    subtitle.animate().alpha(1f)
-                        .setDuration(HEADER_FADE_DURATION_MS)
-                        .setInterpolator(DecelerateInterpolator())
-                        .start()
-                } else {
-                    subtitle.alpha = 1f
-                    subtitle.translationY = 0f
-                }
-            } else {
-                subtitle.visibility = View.GONE
-                subtitle.alpha = 1f
-                subtitle.translationY = 0f
-            }
-        }
 
         fun open(edit: Boolean) {
-            if (card !== root || closing || closeRequested) return
+            if (card !== chrome.root || closing || closeRequested) return
             try {
                 ScreenshotPreviewNavigation.open(context, screenshot, edit)
                 if (previewFirst && draftPending) {
@@ -420,167 +264,11 @@ internal class ScreenshotPreviewOverlay(
             }
         }
 
-        var thumbnailCard: FrameLayout? = null
-        var thumbnailButton: ImageView? = null
-        if (thumbnail != null) {
-            val previewAspect = thumbnail.width.toFloat() /
-                thumbnail.height.coerceAtLeast(1).toFloat()
-            val innerWidthDp: Float
-            val innerHeightDp: Float
-            if (previewAspect >= THUMBNAIL_MAX_INNER_WIDTH_DP / THUMBNAIL_MAX_INNER_HEIGHT_DP) {
-                innerWidthDp = THUMBNAIL_MAX_INNER_WIDTH_DP
-                innerHeightDp = THUMBNAIL_MAX_INNER_WIDTH_DP / previewAspect
-            } else {
-                innerWidthDp = THUMBNAIL_MAX_INNER_HEIGHT_DP * previewAspect
-                innerHeightDp = THUMBNAIL_MAX_INNER_HEIGHT_DP
-            }
-            val cardWidthDp = innerWidthDp.roundToInt()
-                .coerceAtLeast(THUMBNAIL_MIN_INNER_SIDE_DP) + THUMBNAIL_PADDING_DP * 2
-            val cardHeightDp = innerHeightDp.roundToInt()
-                .coerceAtLeast(THUMBNAIL_MIN_INNER_SIDE_DP) + THUMBNAIL_PADDING_DP * 2
-            val image = ImageView(context).apply {
-                setImageBitmap(thumbnail)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                background = rounded(
-                    withAlpha(
-                        palette.glassTint,
-                        (glass.glassDensity * 0.62f * 255f).roundToInt(),
-                    ),
-                    15,
-                )
-                outlineProvider = roundedOutlineProvider(dpf(15f))
-                clipToOutline = true
-                foreground = RippleDrawable(
-                    ColorStateList.valueOf(palette.ripple),
-                    null,
-                    rounded(0xFFFFFFFF.toInt(), 15),
-                )
-                contentDescription = "编辑加壳截图"
-                isClickable = true
-                isFocusable = true
-                addPressScale(0.98f)
-                setOnClickListener { open(edit = true) }
-            }
-            val editBadge = ImageView(context).apply {
-                setImageResource(R.drawable.ic_preview_edit)
-                scaleType = ImageView.ScaleType.FIT_CENTER
-                setPadding(dp(4), dp(4), dp(4), dp(4))
-                background = rounded(
-                    withAlpha(palette.glassTint, if (palette.isDark) 232 else 240),
-                    12,
-                )
-                elevation = dpf(1.5f * glass.shadowStrength)
-                outlineAmbientShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
-                outlineSpotShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                isClickable = false
-                isFocusable = false
-            }
-            val preview = FrameLayout(context).apply {
-                setPadding(
-                    dp(THUMBNAIL_PADDING_DP),
-                    dp(THUMBNAIL_PADDING_DP),
-                    dp(THUMBNAIL_PADDING_DP),
-                    dp(THUMBNAIL_PADDING_DP),
-                )
-                val radius = dpf(18f)
-                background = LiquidGlassDrawable(
-                    palette = palette,
-                    settings = glass,
-                    role = GlassRole.THUMBNAIL,
-                    shape = GlassShape.ROUNDED,
-                    cornerRadius = radius,
-                    density = density,
-                )
-                outlineProvider = roundedOutlineProvider(radius)
-                clipToOutline = true
-                elevation = dpf(4f * glass.shadowStrength)
-                outlineAmbientShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
-                outlineSpotShadowColor = scaleAlpha(palette.shadow, glass.shadowStrength)
-                addView(
-                    image,
-                    FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                        FrameLayout.LayoutParams.MATCH_PARENT,
-                    ),
-                )
-                addView(
-                    editBadge,
-                    FrameLayout.LayoutParams(dp(24), dp(24), Gravity.BOTTOM or Gravity.END).apply {
-                        setMargins(dp(6), 0, dp(6), dp(6))
-                    },
-                )
-            }
-            panel.addView(
-                preview,
-                LinearLayout.LayoutParams(
-                    dp(cardWidthDp),
-                    dp(cardHeightDp),
-                ).apply {
-                    gravity = Gravity.CENTER_HORIZONTAL
-                    bottomMargin = dp(8)
-                },
-            )
-            thumbnailCard = preview
-            thumbnailButton = image
-        }
-
-        val actions = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        val confirmActions = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            visibility = View.GONE
-        }
-        val primaryActionButtons = mutableListOf<View>()
-        val confirmActionButtons = mutableListOf<View>()
         var saving = false
         var deleting = false
-
-        fun switchActionRow(toConfirm: Boolean, animate: Boolean) {
-            val incoming = if (toConfirm) confirmActions else actions
-            val outgoing = if (toConfirm) actions else confirmActions
-            outgoing.animate().cancel()
-            incoming.animate().cancel()
-            outgoing.visibility = View.GONE
-            outgoing.alpha = 1f
-            outgoing.translationY = 0f
-            incoming.visibility = View.VISIBLE
-            if (animate && animationsEnabled()) {
-                incoming.alpha = 0f
-                incoming.translationY = dp(6).toFloat()
-                incoming.scaleX = 0.96f
-                incoming.scaleY = 0.96f
-                incoming.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                    .setDuration(ROW_SWITCH_DURATION_MS)
-                    .setInterpolator(OvershootInterpolator(1.05f))
-                    .start()
-            } else {
-                incoming.alpha = 1f
-                incoming.translationY = 0f
-                incoming.scaleX = 1f
-                incoming.scaleY = 1f
-            }
-        }
-
-        fun setControlsEnabled(enabled: Boolean) {
-            root.gesturesEnabled = enabled && !closeRequested
-            listOf(primaryActionButtons, confirmActionButtons).flatten().forEach { button ->
-                button.apply {
-                    isEnabled = enabled
-                    alpha = if (enabled) 1f else 0.55f
-                }
-            }
-            closeButton.isEnabled = enabled
-            closeButton.alpha = if (enabled) 1f else 0.55f
-            thumbnailCard?.animate()?.cancel()
-            thumbnailCard?.alpha = if (enabled) 1f else 0.72f
-            thumbnailCard?.translationY = 0f
-            thumbnailCard?.scaleX = 1f
-            thumbnailCard?.scaleY = 1f
-            thumbnailButton?.isEnabled = enabled
-        }
         updateCardControls = { enabled -> setControlsEnabled(enabled) }
         onCloseFailed = {
-            if (card === root && !closing) {
+            if (card === chrome.root && !closing) {
                 closeRequested = false
                 updateHeader(
                     "无法收起预览",
@@ -589,13 +277,12 @@ internal class ScreenshotPreviewOverlay(
                     palette.errorText,
                 )
                 setControlsEnabled(true)
-                (root as SwipeDismissFrameLayout).settleBack()
-                title.announceForAccessibility("无法收起预览，待保存截图仍保留")
+                chrome.title.announceForAccessibility("无法收起预览，待保存截图仍保留")
                 moveTimeout(10_000)
             }
         }
         handleTimeout = {
-            if (card === root && !closing) {
+            if (card === chrome.root && !closing) {
                 if (previewFirst && draftPending) requestClose() else dismiss()
             }
         }
@@ -605,7 +292,7 @@ internal class ScreenshotPreviewOverlay(
         }
 
         fun confirmDelete() {
-            if (card !== root || closing || closeRequested || deleting || saving) return
+            if (card !== chrome.root || closing || closeRequested || deleting || saving) return
             deleting = true
             draftPending = false
             val keepsOriginal = previewFirst ||
@@ -615,19 +302,19 @@ internal class ScreenshotPreviewOverlay(
                 if (keepsOriginal) "系统原截图会保留" else "仅移除加壳成品",
             )
             setControlsEnabled(false)
-            title.announceForAccessibility(
+            chrome.title.announceForAccessibility(
                 if (keepsOriginal) "正在处理，系统原截图会保留" else "正在移除加壳成品",
             )
             handler.removeCallbacks(timeout)
             scope.launch(Dispatchers.Main.immediate) {
                 try {
                     if (previewFirst) onDiscardDraft(screenshot) else onDeleteOutput(screenshot)
-                    if (card === root) dismiss()
+                    if (card === chrome.root) dismiss()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.w(TAG, "Could not remove screenshot preview", failure)
-                    if (card === root && !closing) {
+                    if (card === chrome.root && !closing) {
                         draftPending = previewFirst
                         setControlsEnabled(true)
                         updateHeader(
@@ -636,7 +323,7 @@ internal class ScreenshotPreviewOverlay(
                             palette.errorText,
                             palette.errorText,
                         )
-                        title.announceForAccessibility(
+                        chrome.title.announceForAccessibility(
                             if (keepsOriginal) {
                                 "操作失败，请重试，系统原截图未受影响"
                             } else {
@@ -652,32 +339,32 @@ internal class ScreenshotPreviewOverlay(
         }
 
         fun saveDraft() {
-            if (card !== root || closing || closeRequested || saving || deleting) return
+            if (card !== chrome.root || closing || closeRequested || saving || deleting) return
             saving = true
             draftPending = false
             updateHeader("正在保存…", "加壳成品将写入相册")
             setControlsEnabled(false)
-            title.announceForAccessibility("正在保存加壳成品")
+            chrome.title.announceForAccessibility("正在保存加壳成品")
             handler.removeCallbacks(timeout)
             scope.launch(Dispatchers.Main.immediate) {
                 try {
                     val result = onSave(screenshot)
-                    if (card === root && !closing) {
+                    if (card === chrome.root && !closing) {
                         updateHeader(
                             "已保存到相册",
                             result.originalCleanup.previewSubtitle(),
                             result.originalCleanup.previewSubtitleColor(palette),
                         )
-                        title.announceForAccessibility("已保存到相册")
+                        chrome.title.announceForAccessibility("已保存到相册")
                         handler.postDelayed({
-                            if (card === root && !closing) dismiss()
+                            if (card === chrome.root && !closing) dismiss()
                         }, SAVE_SUCCESS_DURATION_MS)
                     }
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (failure: Exception) {
                     Log.w(TAG, "Could not save screenshot draft", failure)
-                    if (card === root && !closing) {
+                    if (card === chrome.root && !closing) {
                         draftPending = previewFirst
                         setControlsEnabled(true)
                         updateHeader(
@@ -686,7 +373,7 @@ internal class ScreenshotPreviewOverlay(
                             palette.errorText,
                             palette.errorText,
                         )
-                        title.announceForAccessibility("保存失败，请重试，系统原截图已保留")
+                        chrome.title.announceForAccessibility("保存失败，请重试，系统原截图已保留")
                         moveTimeout(10_000)
                     }
                 } finally {
@@ -703,95 +390,47 @@ internal class ScreenshotPreviewOverlay(
             else -> "系统原截图会保留"
         }
 
-        if (previewFirst) {
-            primaryActionButtons += actions.addAction(
-                R.drawable.ic_preview_save,
-                "保存",
-                palette,
-                GlassRole.ACCENT,
-                palette.ripple,
-            ) { saveDraft() }
-            primaryActionButtons += actions.addAction(
-                R.drawable.ic_preview_edit,
-                "编辑",
-                palette,
-                GlassRole.NEUTRAL,
-                palette.ripple,
-            ) { open(edit = true) }
-        } else {
-            primaryActionButtons += actions.addAction(
-                R.drawable.ic_preview_edit,
-                "编辑",
-                palette,
-                GlassRole.ACCENT,
-                palette.ripple,
-            ) { open(edit = true) }
-            primaryActionButtons += actions.addAction(
-                R.drawable.ic_preview_view,
-                "查看",
-                palette,
-                GlassRole.NEUTRAL,
-                palette.ripple,
-            ) { open(edit = false) }
-        }
-        primaryActionButtons += actions.addAction(
-            R.drawable.ic_preview_delete,
-            "删除",
-            palette,
-            GlassRole.DESTRUCTIVE,
-            palette.ripple,
-        ) {
-            if (!closeRequested && !deleting && !saving) {
-                updateHeader(deleteTitle, deleteHint, palette.warningText)
-                switchActionRow(toConfirm = true, animate = true)
-                title.announceForAccessibility("$deleteTitle $deleteHint")
-                moveTimeout(10_000)
-            }
-        }
-        confirmActionButtons += confirmActions.addAction(
-            R.drawable.ic_preview_cancel,
-            "取消删除",
-            palette,
-            GlassRole.NEUTRAL,
-            palette.ripple,
-        ) {
-            if (!closeRequested && !deleting && !saving) {
-                resetHeader()
-                switchActionRow(toConfirm = false, animate = true)
-                moveTimeout()
-            }
-        }
-        confirmActionButtons += confirmActions.addAction(
-            R.drawable.ic_preview_confirm,
-            "确认删除",
-            palette,
-            GlassRole.CONFIRM,
-            palette.destructiveRipple,
-        ) { confirmDelete() }
+        chrome = PreviewOverlayChrome(
+            context = context,
+            previewFirst = previewFirst,
+            thumbnail = thumbnail,
+            glass = glass,
+            palette = palette,
+            initialTitle = initialTitle,
+            initialSubtitle = initialSubtitle,
+            initialSubtitleColor = initialSubtitleColor,
+            callbacks = object : PreviewOverlayChrome.Callbacks {
+                override fun onClose() = requestClose()
 
-        val actionHost = FrameLayout(context).apply {
-            addView(
-                actions,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                ),
-            )
-            addView(
-                confirmActions,
-                FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                    FrameLayout.LayoutParams.MATCH_PARENT,
-                ),
-            )
-        }
-        panel.addView(
-            actionHost,
-            LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                dp(48),
-            ),
+                override fun onSave() = saveDraft()
+
+                override fun onEdit() = open(edit = true)
+
+                override fun onView() = open(edit = false)
+
+                override fun onDelete() {
+                    if (!closeRequested && !deleting && !saving) {
+                        updateHeader(deleteTitle, deleteHint, palette.warningText)
+                        chrome.showDeleteConfirmation(animate = true)
+                        chrome.title.announceForAccessibility("$deleteTitle $deleteHint")
+                        moveTimeout(10_000)
+                    }
+                }
+
+                override fun onCancelDelete() {
+                    if (!closeRequested && !deleting && !saving) {
+                        resetHeader()
+                        chrome.showPrimaryActions(animate = true)
+                        moveTimeout()
+                    }
+                }
+
+                override fun onConfirmDelete() = confirmDelete()
+            },
         )
+        chrome.panel.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            updatePanelBackdrop(chrome.panel, chrome.backdropLayer, backdropBitmap, glass)
+        }
 
         val params = WindowManager.LayoutParams(
             dp(CARD_WIDTH_DP + SHADOW_ROOM_DP * 2),
@@ -800,56 +439,56 @@ internal class ScreenshotPreviewOverlay(
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            // The preview uses the physical lower-left corner in every locale.
             @Suppress("RtlHardcoded")
-            gravity = Gravity.LEFT or Gravity.BOTTOM
-            x = dp(EDGE_MARGIN_DP - SHADOW_ROOM_DP)
-            y = dp(EDGE_MARGIN_DP - SHADOW_ROOM_DP)
+            gravity = Gravity.TOP or Gravity.LEFT
+            x = 0
+            y = 0
             setTitle("FrameShot Screenshot Preview")
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && windows.isCrossWindowBlurEnabled) {
-            params.flags = params.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
-            params.blurBehindRadius = dpf(8f + 22f * glass.frostStrength)
-                .toInt()
-                .coerceAtLeast(1)
-        }
-
-        val animateIn = animationsEnabled()
-        if (animateIn) {
-            root.alpha = 0f
-            root.translationX = -dpf(10f)
-            root.translationY = dpf(12f)
-            root.scaleX = 0.96f
-            root.scaleY = 0.96f
-            headerText.alpha = 0f
-            headerText.translationY = -dpf(4f)
-            closeButton.alpha = 0f
-            closeButton.scaleX = 0.82f
-            closeButton.scaleY = 0.82f
-            thumbnailCard?.apply {
-                alpha = 0f
-                translationY = dpf(8f)
-                scaleX = 0.94f
-                scaleY = 0.94f
+        fun refreshBackdrop() {
+            chrome.panel.post {
+                if (card === chrome.root) {
+                    updatePanelBackdrop(chrome.panel, chrome.backdropLayer, backdropBitmap, glass)
+                }
             }
-            actionHost.apply {
-                alpha = 0f
-                translationY = dpf(10f)
-                scaleX = 0.98f
-                scaleY = 0.98f
-            }
-            entryAnimatedViews = listOfNotNull(headerText, closeButton, thumbnailCard, actionHost)
         }
+        val motion = PreviewOverlayWindowMotion(
+            context = context,
+            windows = windows,
+            root = chrome.root,
+            params = params,
+            shadowRoomPx = dp(SHADOW_ROOM_DP),
+            edgeMarginPx = dp(EDGE_MARGIN_DP),
+            onDragStart = {
+                handler.removeCallbacks(timeout)
+                chrome.root.animate().cancel()
+                chrome.root.alpha = 1f
+                chrome.root.translationY = 0f
+            },
+            onDragEnd = {
+                refreshBackdrop()
+                if (card === chrome.root && !closing && !closeRequested) moveTimeout()
+            },
+            onDragCancel = {
+                refreshBackdrop()
+                if (card === chrome.root && !closing && !closeRequested) moveTimeout()
+            },
+            onPositionSettled = { refreshBackdrop() },
+        )
+        cardMotion = motion
+        motion.attach(chrome.dragHandle)
+        chrome.prepareEntryAnimation()
         var attached = false
         try {
-            windows.addView(root, params)
+            windows.addView(chrome.root, params)
             attached = true
         } catch (failure: RuntimeException) {
             Log.w(TAG, "Screenshot preview window unavailable", failure)
         }
         if (!attached) {
-            entryAnimatedViews.forEach { it.animate().cancel() }
-            entryAnimatedViews = emptyList()
+            chrome.cancelEntryAnimation()
+            motion.detach()
+            cardMotion = null
             updateCardControls = null
             handleTimeout = null
             persistentPreview = false
@@ -857,38 +496,24 @@ internal class ScreenshotPreviewOverlay(
             clearBackdropBitmaps()
             return false
         }
-        card = root
-        panel.post {
-            if (card === root) {
-                updatePanelBackdrop(panel, backdropLayer, backdropBitmap, glass)
+        card = chrome.root
+        fun revealOverlay(attempt: Int = 0) {
+            if (card !== chrome.root || closing) return
+            if (
+                (chrome.root.width <= 0 || chrome.root.height <= 0) &&
+                attempt < REVEAL_LAYOUT_RETRIES
+            ) {
+                chrome.root.postDelayed(
+                    { revealOverlay(attempt + 1) },
+                    REVEAL_LAYOUT_RETRY_MS,
+                )
+                return
             }
+            motion.settleIntoBounds()
+            updatePanelBackdrop(chrome.panel, chrome.backdropLayer, backdropBitmap, glass)
+            chrome.playEntryAnimation()
         }
-        if (animateIn) {
-            root.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setInterpolator(DecelerateInterpolator(1.35f))
-                .setDuration(ENTER_DURATION_MS)
-                .start()
-            headerText.animate().alpha(1f).translationY(0f)
-                .setStartDelay(30)
-                .setDuration(HEADER_ENTER_DURATION_MS)
-                .setInterpolator(DecelerateInterpolator())
-                .start()
-            closeButton.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                .setStartDelay(45)
-                .setDuration(ITEM_ENTER_DURATION_MS)
-                .setInterpolator(OvershootInterpolator(1.35f))
-                .start()
-            thumbnailCard?.animate()?.alpha(1f)?.translationY(0f)?.scaleX(1f)?.scaleY(1f)
-                ?.setStartDelay(65)
-                ?.setDuration(ITEM_ENTER_DURATION_MS)
-                ?.setInterpolator(OvershootInterpolator(1.05f))
-                ?.start()
-            actionHost.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
-                .setStartDelay(95)
-                .setDuration(ITEM_ENTER_DURATION_MS)
-                .setInterpolator(OvershootInterpolator(1.0f))
-                .start()
-        }
+        chrome.root.post { revealOverlay() }
         moveTimeout()
         return true
     }
@@ -942,19 +567,16 @@ internal class ScreenshotPreviewOverlay(
         if (sourceRight - sourceLeft < 2 || sourceBottom - sourceTop < 2) return
 
         val softened = runCatching {
-            val crop = Bitmap.createBitmap(
-                source,
-                sourceLeft,
-                sourceTop,
-                sourceRight - sourceLeft,
-                sourceBottom - sourceTop,
+            createBlurredBackdrop(
+                source = source,
+                sourceLeft = sourceLeft,
+                sourceTop = sourceTop,
+                sourceRight = sourceRight,
+                sourceBottom = sourceBottom,
+                width = width,
+                height = height,
+                frost = frost,
             )
-            val reduction = 3f + frost * 16f
-            val softWidth = (width / reduction).roundToInt().coerceIn(1, width)
-            val softHeight = (height / reduction).roundToInt().coerceIn(1, height)
-            val scaled = Bitmap.createScaledBitmap(crop, softWidth, softHeight, true)
-            if (scaled !== crop && !crop.isRecycled) crop.recycle()
-            scaled
         }.getOrNull() ?: return
 
         val previous = backdropCrop
@@ -972,6 +594,130 @@ internal class ScreenshotPreviewOverlay(
         backdropKey = key
     }
 
+    private fun createBlurredBackdrop(
+        source: Bitmap,
+        sourceLeft: Int,
+        sourceTop: Int,
+        sourceRight: Int,
+        sourceBottom: Int,
+        width: Int,
+        height: Int,
+        frost: Float,
+    ): Bitmap {
+        // Keep enough pixels for the blur to average real content. The previous
+        // thumbnail-sized sampling made text expand into visible mosaic tiles when it was
+        // stretched back to the panel size.
+        val edgeLimit = 480f
+        val scale = minOf(1f, edgeLimit / maxOf(width, height).toFloat())
+        val softWidth = (width * scale).roundToInt().coerceIn(1, width)
+        val softHeight = (height * scale).roundToInt().coerceIn(1, height)
+        val softened = Bitmap.createBitmap(softWidth, softHeight, Bitmap.Config.ARGB_8888)
+        val copyPaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+        Canvas(softened).drawBitmap(
+            source,
+            Rect(sourceLeft, sourceTop, sourceRight, sourceBottom),
+            RectF(0f, 0f, softWidth.toFloat(), softHeight.toFloat()),
+            copyPaint,
+        )
+        if (softWidth <= 2 || softHeight <= 2) return softened
+
+        val safeFrost = if (frost.isFinite()) frost.coerceIn(0f, 1f) else 0f
+        val pixels = IntArray(softWidth * softHeight)
+        softened.getPixels(pixels, 0, softWidth, 0, 0, softWidth, softHeight)
+        val scratch = IntArray(pixels.size)
+        val radius = maxOf(
+            1,
+            ((0.08f + 0.92f * safeFrost) * minOf(softWidth, softHeight) * 0.06f).roundToInt(),
+        )
+
+        // Three separable passes closely approximate a Gaussian blur without smearing a
+        // downsampled thumbnail across the glass.
+        repeat(3) {
+            boxBlurHorizontal(pixels, scratch, softWidth, softHeight, radius)
+            boxBlurVertical(scratch, pixels, softWidth, softHeight, radius)
+        }
+        softened.setPixels(pixels, 0, softWidth, 0, 0, softWidth, softHeight)
+        return softened
+    }
+
+    private fun boxBlurHorizontal(
+        source: IntArray,
+        destination: IntArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+    ) {
+        val window = radius * 2 + 1
+        val maxX = width - 1
+        for (y in 0 until height) {
+            val row = y * width
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (offset in -radius..radius) {
+                val color = source[row + offset.coerceIn(0, maxX)]
+                sumA += (color ushr 24) and 0xFF
+                sumR += (color ushr 16) and 0xFF
+                sumG += (color ushr 8) and 0xFF
+                sumB += color and 0xFF
+            }
+            for (x in 0 until width) {
+                destination[row + x] = ((sumA / window) shl 24) or
+                    ((sumR / window) shl 16) or
+                    ((sumG / window) shl 8) or
+                    (sumB / window)
+                val outX = if (x >= radius) x - radius else 0
+                val inX = if (x + radius + 1 < width) x + radius + 1 else maxX
+                val outgoing = source[row + outX]
+                val incoming = source[row + inX]
+                sumA += ((incoming ushr 24) and 0xFF) - ((outgoing ushr 24) and 0xFF)
+                sumR += ((incoming ushr 16) and 0xFF) - ((outgoing ushr 16) and 0xFF)
+                sumG += ((incoming ushr 8) and 0xFF) - ((outgoing ushr 8) and 0xFF)
+                sumB += (incoming and 0xFF) - (outgoing and 0xFF)
+            }
+        }
+    }
+
+    private fun boxBlurVertical(
+        source: IntArray,
+        destination: IntArray,
+        width: Int,
+        height: Int,
+        radius: Int,
+    ) {
+        val window = radius * 2 + 1
+        val maxY = height - 1
+        for (x in 0 until width) {
+            var sumA = 0
+            var sumR = 0
+            var sumG = 0
+            var sumB = 0
+            for (offset in -radius..radius) {
+                val color = source[offset.coerceIn(0, maxY) * width + x]
+                sumA += (color ushr 24) and 0xFF
+                sumR += (color ushr 16) and 0xFF
+                sumG += (color ushr 8) and 0xFF
+                sumB += color and 0xFF
+            }
+            for (y in 0 until height) {
+                val index = y * width + x
+                destination[index] = ((sumA / window) shl 24) or
+                    ((sumR / window) shl 16) or
+                    ((sumG / window) shl 8) or
+                    (sumB / window)
+                val outY = if (y >= radius) y - radius else 0
+                val inY = if (y + radius + 1 < height) y + radius + 1 else maxY
+                val outgoing = source[outY * width + x]
+                val incoming = source[inY * width + x]
+                sumA += ((incoming ushr 24) and 0xFF) - ((outgoing ushr 24) and 0xFF)
+                sumR += ((incoming ushr 16) and 0xFF) - ((outgoing ushr 16) and 0xFF)
+                sumG += ((incoming ushr 8) and 0xFF) - ((outgoing ushr 8) and 0xFF)
+                sumB += (incoming and 0xFF) - (outgoing and 0xFF)
+            }
+        }
+    }
+
     private fun clearBackdropBitmaps() {
         backdropKey = null
         backdropCrop?.takeIf { !it.isRecycled }?.recycle()
@@ -983,37 +729,24 @@ internal class ScreenshotPreviewOverlay(
     fun dismiss(
         animated: Boolean = true,
         rescan: Boolean = true,
-        fromStartEdge: Boolean = false,
     ) {
         handler.removeCallbacks(timeout)
         val root = card ?: return
-        (root as? SwipeDismissFrameLayout)?.gesturesEnabled = false
-        entryAnimatedViews.forEach { it.animate().cancel() }
-        entryAnimatedViews = emptyList()
+        cardMotion?.setEnabled(false)
+        root.animate().cancel()
         if (!animated) {
-            root.animate().cancel()
             remove(root, rescan)
         } else if (!closing) {
             closing = true
-            root.animate().cancel()
             if (!animationsEnabled()) {
                 remove(root, rescan)
                 return
             }
-            val targetX = if (fromStartEdge) {
-                -(root.width.coerceAtLeast(1).toFloat() + dp(SHADOW_ROOM_DP))
-            } else {
-                0f
-            }
-            val targetY = if (fromStartEdge) 0f else dp(6).toFloat()
             root.animate()
                 .alpha(0f)
-                .translationX(targetX)
-                .translationY(targetY)
-                .scaleX(0.97f)
-                .scaleY(0.97f)
+                .translationY(dp(4).toFloat())
                 .setDuration(EXIT_DURATION_MS)
-                .setInterpolator(AccelerateInterpolator(1.35f))
+                .setInterpolator(AccelerateInterpolator(1.15f))
                 .withEndAction { remove(root, rescan) }
                 .start()
         }
@@ -1027,8 +760,8 @@ internal class ScreenshotPreviewOverlay(
         closing = false
         persistentPreview = false
         draftPending = false
-        entryAnimatedViews.forEach { it.animate().cancel() }
-        entryAnimatedViews = emptyList()
+        cardMotion?.detach()
+        cardMotion = null
         runCatching { windows.removeViewImmediate(root) }
         clearBackdropBitmaps()
         runCatching { onDismissed(rescan) }
@@ -1045,165 +778,6 @@ internal class ScreenshotPreviewOverlay(
         handler.postDelayed(timeout, accessibility.getRecommendedTimeoutMillis(delayMillis, flags).toLong())
     }
 
-    private fun LinearLayout.addAction(
-        iconRes: Int,
-        description: String,
-        palette: PreviewPalette,
-        role: GlassRole,
-        rippleColor: Int,
-        action: () -> Unit,
-    ): ImageView {
-        val button = ImageView(context).apply {
-            setImageResource(iconRes)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setPadding(dp(11), dp(11), dp(11), dp(11))
-            contentDescription = description
-            isClickable = true
-            isFocusable = true
-            background = buttonRipple(palette, role, rippleColor)
-            addPressScale(0.98f)
-            setOnClickListener { action() }
-        }
-        addView(button, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
-            if (childCount > 0) marginStart = dp(5)
-        })
-        return button
-    }
-
-    private fun View.addPressScale(pressedScale: Float) {
-        addPressMotion(pressedScale, pressedRotation = 0f)
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    private fun View.addPressMotion(pressedScale: Float, pressedRotation: Float) {
-        setOnTouchListener { view, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> if (view.isEnabled) {
-                    animatePress(view, pressedScale, pressedRotation, PRESS_IN_DURATION_MS, bounce = false)
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (view.isEnabled && view.isPressed) {
-                        view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                    }
-                    animatePress(view, 1f, 0f, PRESS_OUT_DURATION_MS, bounce = true)
-                }
-                MotionEvent.ACTION_CANCEL -> {
-                    animatePress(view, 1f, 0f, PRESS_OUT_DURATION_MS, bounce = false)
-                }
-            }
-            false
-        }
-    }
-
-    private fun animatePress(
-        view: View,
-        scale: Float,
-        rotation: Float,
-        duration: Long,
-        bounce: Boolean,
-    ) {
-        view.animate().cancel()
-        val lift = if (scale < 0.999f) dpf(2f) else 0f
-        if (!animationsEnabled()) {
-            view.scaleX = scale
-            view.scaleY = scale
-            view.rotation = rotation
-            view.translationZ = lift
-            return
-        }
-        val interpolator = if (bounce) {
-            OvershootInterpolator(1.9f)
-        } else {
-            DecelerateInterpolator(1.8f)
-        }
-        view.animate().scaleX(scale).scaleY(scale).rotation(rotation).translationZ(lift)
-            .setDuration(duration)
-            .setInterpolator(interpolator)
-            .start()
-    }
-
-    private fun label(
-        value: String,
-        color: Int,
-        size: Float,
-        medium: Boolean = true,
-    ) = TextView(context).apply {
-        text = value
-        gravity = Gravity.CENTER
-        setTextColor(color)
-        textSize = size
-        typeface = Typeface.create(if (medium) "sans-serif-medium" else "sans-serif", Typeface.NORMAL)
-        includeFontPadding = false
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-
-    private fun TextView.enableAutoSize(minSp: Int, maxSp: Int) {
-        setAutoSizeTextTypeUniformWithConfiguration(
-            minSp,
-            maxSp,
-            1,
-            TypedValue.COMPLEX_UNIT_SP,
-        )
-        maxLines = 1
-        ellipsize = TextUtils.TruncateAt.END
-    }
-
-    private fun rounded(
-        color: Int,
-        radius: Int,
-        strokeColor: Int? = null,
-        strokeWidth: Int = 0,
-    ) = GradientDrawable().apply {
-        setColor(color)
-        cornerRadius = dp(radius).toFloat()
-        if (strokeColor != null && strokeWidth > 0) setStroke(dp(strokeWidth), strokeColor)
-    }
-
-    private fun buttonRipple(
-        palette: PreviewPalette,
-        role: GlassRole,
-        rippleColor: Int,
-    ): RippleDrawable {
-        val radius = dp(ACTION_RADIUS_DP)
-        val inset = dp(2)
-        val fill = when (role) {
-            GlassRole.ACCENT -> withAlpha(palette.accentTint, if (palette.isDark) 58 else 40)
-            GlassRole.DESTRUCTIVE -> withAlpha(
-                palette.destructiveTint,
-                if (palette.isDark) 54 else 34,
-            )
-            GlassRole.CONFIRM -> withAlpha(palette.confirmTint, if (palette.isDark) 72 else 54)
-            else -> 0x00000000
-        }
-        val content = InsetDrawable(
-            GradientDrawable().apply {
-                setColor(fill)
-                cornerRadius = radius.toFloat()
-            },
-            inset,
-        )
-        return RippleDrawable(
-            ColorStateList.valueOf(rippleColor),
-            content,
-            InsetDrawable(rounded(0xFFFFFFFF.toInt(), ACTION_RADIUS_DP), inset),
-        )
-    }
-
-    private fun circularRipple(
-        rippleColor: Int,
-    ): RippleDrawable {
-        val inset = dp(10)
-        val mask = InsetDrawable(
-            GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFFFFFFFF.toInt())
-            },
-            inset,
-        )
-        return RippleDrawable(ColorStateList.valueOf(rippleColor), null, mask)
-    }
-
     // ViewPropertyAnimator applies Settings.Global.ANIMATOR_DURATION_SCALE to these
     // durations. Checking areAnimatorsEnabled lets transitions settle immediately when off.
     private fun animationsEnabled(): Boolean = ValueAnimator.areAnimatorsEnabled()
@@ -1211,231 +785,17 @@ internal class ScreenshotPreviewOverlay(
     private fun dp(value: Int): Int = (value * context.resources.displayMetrics.density).roundToInt()
     private fun dpf(value: Float): Float = value * context.resources.displayMetrics.density
 
-    private fun roundedOutlineProvider(radiusPx: Float) = object : ViewOutlineProvider() {
-        override fun getOutline(view: View, outline: Outline) {
-            outline.setRoundRect(0, 0, view.width, view.height, radiusPx)
-        }
-    }
-
     private companion object {
         const val TAG = "FrameShotPreview"
         const val CARD_WIDTH_DP = 208
         const val SHADOW_ROOM_DP = 8
         const val EDGE_MARGIN_DP = 12
-        const val ACTION_RADIUS_DP = 14
-        const val THUMBNAIL_MAX_INNER_WIDTH_DP = 164f
-        const val THUMBNAIL_MAX_INNER_HEIGHT_DP = 148f
-        const val THUMBNAIL_MIN_INNER_SIDE_DP = 56
-        const val THUMBNAIL_PADDING_DP = 3
-        const val ENTER_DURATION_MS = 240L
-        const val HEADER_ENTER_DURATION_MS = 180L
-        const val ITEM_ENTER_DURATION_MS = 250L
-        const val EXIT_DURATION_MS = 160L
+        const val REVEAL_LAYOUT_RETRIES = 8
+        const val REVEAL_LAYOUT_RETRY_MS = 16L
+        const val EXIT_DURATION_MS = 130L
         const val SAVE_SUCCESS_DURATION_MS = 950L
         const val PREVIEW_TIMEOUT_MS = 7_000
         const val DRAFT_TIMEOUT_MS = 60_000
-        const val ROW_SWITCH_DURATION_MS = 235L
-        const val HEADER_FADE_DURATION_MS = 140L
-        const val SUBTITLE_DURATION_MS = 160L
-        const val PRESS_IN_DURATION_MS = 72L
-        const val PRESS_OUT_DURATION_MS = 280L
-    }
-}
-
-/**
- * The preview window sits against the left screen edge, so a short leftward drag can be
- * completed by either distance or velocity without stealing normal taps from its controls.
- */
-private class SwipeDismissFrameLayout(context: Context) : FrameLayout(context) {
-    var onGestureStart: (() -> Unit)? = null
-    var onGestureCancel: (() -> Unit)? = null
-    var onSwipedLeft: (() -> Unit)? = null
-
-    var gesturesEnabled: Boolean = true
-        set(value) {
-            if (field == value) return
-            field = value
-            if (!value) {
-                val wasDragging = dragging
-                if (tracking || dragging) {
-                    clearTracking()
-                    parent?.requestDisallowInterceptTouchEvent(false)
-                }
-                if (wasDragging) settleBack()
-            }
-        }
-
-    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
-    private val flingVelocity = 760f * context.resources.displayMetrics.density
-    private val velocityTracker = VelocityTracker.obtain()
-    private var tracking = false
-    private var dragging = false
-    private var activePointerId = MotionEvent.INVALID_POINTER_ID
-    private var downX = 0f
-    private var downY = 0f
-    private var startTranslationX = 0f
-
-    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
-        when (event.actionMasked) {
-            MotionEvent.ACTION_DOWN -> beginTracking(event)
-            MotionEvent.ACTION_MOVE -> {
-                if (!tracking || !gesturesEnabled) return false
-                val pointerIndex = event.findPointerIndex(activePointerId)
-                if (pointerIndex < 0) {
-                    clearTracking()
-                    return false
-                }
-                val dx = event.getRawX(pointerIndex) - downX
-                val dy = event.getRawY(pointerIndex) - downY
-                tryStartDrag(dx, dy)
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                val pointerId = event.getPointerId(event.actionIndex)
-                if (pointerId == activePointerId) {
-                    if (dragging) cancelActiveDrag() else clearTracking()
-                }
-            }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                if (!dragging) clearTracking()
-            }
-        }
-        return dragging
-    }
-
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (!tracking || !gesturesEnabled) return false
-        when (event.actionMasked) {
-            MotionEvent.ACTION_MOVE -> {
-                val pointerIndex = event.findPointerIndex(activePointerId)
-                if (pointerIndex < 0) {
-                    cancelActiveDrag()
-                    return true
-                }
-                val dx = event.getRawX(pointerIndex) - downX
-                val dy = event.getRawY(pointerIndex) - downY
-                if (!dragging && !tryStartDrag(dx, dy)) return true
-                velocityTracker.addMovement(event)
-                updateDrag(dx + touchSlop)
-                return true
-            }
-            MotionEvent.ACTION_UP -> {
-                if (!dragging) {
-                    clearTracking()
-                    return true
-                }
-                val pointerIndex = event.findPointerIndex(activePointerId)
-                if (pointerIndex < 0) {
-                    cancelActiveDrag()
-                    return true
-                }
-                velocityTracker.addMovement(event)
-                velocityTracker.computeCurrentVelocity(1000)
-                val xVelocity = velocityTracker.getXVelocity(activePointerId)
-                val dx = event.getRawX(pointerIndex) - downX
-                val width = width.coerceAtLeast(1).toFloat()
-                val shouldDismiss = -translationX >= width * MIN_SWIPE_FRACTION ||
-                    (xVelocity <= -flingVelocity && dx < -touchSlop * 1.4f)
-                dragging = false
-                tracking = false
-                activePointerId = MotionEvent.INVALID_POINTER_ID
-                parent?.requestDisallowInterceptTouchEvent(false)
-                if (shouldDismiss) {
-                    onSwipedLeft?.invoke()
-                } else {
-                    settleBack()
-                    onGestureCancel?.invoke()
-                }
-                return true
-            }
-            MotionEvent.ACTION_POINTER_UP -> {
-                val pointerId = event.getPointerId(event.actionIndex)
-                if (pointerId == activePointerId) cancelActiveDrag()
-                return true
-            }
-            MotionEvent.ACTION_CANCEL -> {
-                cancelActiveDrag()
-                return true
-            }
-        }
-        return true
-    }
-
-    override fun onDetachedFromWindow() {
-        clearTracking()
-        velocityTracker.recycle()
-        super.onDetachedFromWindow()
-    }
-
-    private fun beginTracking(event: MotionEvent): Boolean {
-        clearTracking()
-        if (!gesturesEnabled) return false
-        tracking = true
-        activePointerId = event.getPointerId(0)
-        downX = event.getRawX(0)
-        downY = event.getRawY(0)
-        velocityTracker.clear()
-        return false
-    }
-
-    private fun tryStartDrag(dx: Float, dy: Float): Boolean {
-        if (dragging || dx >= -touchSlop || -dx <= kotlin.math.abs(dy) * 1.15f) return false
-        dragging = true
-        parent?.requestDisallowInterceptTouchEvent(true)
-        animate().cancel()
-        onGestureStart?.invoke()
-        startTranslationX = translationX
-        velocityTracker.clear()
-        updateDrag(dx + touchSlop)
-        return true
-    }
-
-    private fun cancelActiveDrag() {
-        val wasDragging = dragging
-        clearTracking()
-        parent?.requestDisallowInterceptTouchEvent(false)
-        if (wasDragging) {
-            settleBack()
-            onGestureCancel?.invoke()
-        }
-    }
-
-    private fun updateDrag(dx: Float) {
-        val raw = startTranslationX + dx
-        val dragged = -raw.coerceAtMost(0f)
-        val width = width.coerceAtLeast(1).toFloat()
-        val resisted = if (dragged <= width) {
-            dragged
-        } else {
-            width + (dragged - width) * 0.16f
-        }
-        translationX = -resisted
-        alpha = (1f - resisted / width * 0.24f).coerceIn(0.72f, 1f)
-    }
-
-    fun settleBack() {
-        if (!ValueAnimator.areAnimatorsEnabled()) {
-            animate().cancel()
-            translationX = 0f
-            alpha = 1f
-            return
-        }
-        animate().translationX(0f).alpha(1f)
-            .setDuration(SETTLE_DURATION_MS)
-            .setInterpolator(DecelerateInterpolator(1.45f))
-            .start()
-    }
-
-    private fun clearTracking() {
-        tracking = false
-        dragging = false
-        activePointerId = MotionEvent.INVALID_POINTER_ID
-        velocityTracker.clear()
-    }
-
-    private companion object {
-        const val MIN_SWIPE_FRACTION = 0.28f
-        const val SETTLE_DURATION_MS = 190L
     }
 }
 
@@ -1453,13 +813,11 @@ private fun SourceCleanupResult.previewSubtitleColor(palette: PreviewPalette): I
     SourceCleanupResult.NOT_ATTEMPTED -> palette.textSecondary
 }
 
-private data class PreviewPalette(
+internal data class PreviewPalette(
     val isDark: Boolean,
     val glassTint: Int,
+    val dockTint: Int,
     val panelOutline: Int,
-    val accentTint: Int,
-    val destructiveTint: Int,
-    val confirmTint: Int,
     val edgeShade: Int,
     val shadow: Int,
     val textPrimary: Int,
@@ -1467,16 +825,16 @@ private data class PreviewPalette(
     val successText: Int,
     val warningText: Int,
     val errorText: Int,
-    val closeGlyph: Int,
     val ripple: Int,
     val destructiveRipple: Int,
 ) {
     companion object {
-        fun forSettings(context: Context, settings: UserSettings): PreviewPalette {
-            val dark = settings.theme.resolveDark(context)
-            val dynamicColor = settings.dynamicColor &&
-                Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-            val scheme = frameShotColorScheme(context, dark, dynamicColor)
+        fun forAppearance(
+            context: Context,
+            appearance: PreviewGlassAppearance,
+        ): PreviewPalette {
+            val dark = appearance == PreviewGlassAppearance.DARK
+            val scheme = frameShotColorScheme(context, dark, dynamicColor = false)
             val glassTint = lerp(
                 scheme.surfaceContainerHigh,
                 scheme.primaryContainer,
@@ -1487,12 +845,10 @@ private data class PreviewPalette(
                 scheme.primaryContainer,
                 if (dark) 0.14f else 0.10f,
             ).toArgb()
-            val accentTint = (if (dark) scheme.primaryContainer else scheme.primary).toArgb()
-            val destructiveTint = (if (dark) scheme.errorContainer else scheme.error).toArgb()
-            val confirmTint = lerp(
-                scheme.errorContainer,
-                scheme.error,
-                if (dark) 0.24f else 0.84f,
+            val dockTint = lerp(
+                scheme.surfaceContainerLow,
+                scheme.primaryContainer,
+                0.06f,
             ).toArgb()
             val edgeShade = if (dark) {
                 scheme.surfaceContainerLowest.toArgb()
@@ -1507,10 +863,8 @@ private data class PreviewPalette(
             return PreviewPalette(
                 isDark = dark,
                 glassTint = glassTint,
+                dockTint = dockTint,
                 panelOutline = rim,
-                accentTint = accentTint,
-                destructiveTint = destructiveTint,
-                confirmTint = confirmTint,
                 edgeShade = edgeShade,
                 shadow = shadow,
                 textPrimary = scheme.onSurface.toArgb(),
@@ -1518,7 +872,6 @@ private data class PreviewPalette(
                 successText = if (dark) 0xFF7DDDB8.toInt() else 0xFF137A58.toInt(),
                 warningText = if (dark) 0xFFF4C66A.toInt() else 0xFF8A5507.toInt(),
                 errorText = scheme.error.toArgb(),
-                closeGlyph = scheme.primary.toArgb(),
                 ripple = withAlpha(
                     lerp(scheme.onSurfaceVariant, scheme.primary, 0.32f).toArgb(),
                     if (dark) 82 else 66,
@@ -1532,29 +885,15 @@ private data class PreviewPalette(
     }
 }
 
-private fun ThemeMode.resolveDark(context: Context): Boolean = when (this) {
-    ThemeMode.SYSTEM -> {
-        context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
-            Configuration.UI_MODE_NIGHT_YES
-    }
-    ThemeMode.LIGHT -> false
-    ThemeMode.DARK -> true
-}
-
-private enum class GlassRole {
+internal enum class GlassRole {
     PANEL,
-    THUMBNAIL,
-    BADGE,
+    DOCK,
     CLOSE,
-    NEUTRAL,
-    ACCENT,
-    DESTRUCTIVE,
-    CONFIRM,
 }
 
-private enum class GlassShape { ROUNDED, CIRCLE }
+internal enum class GlassShape { ROUNDED, CIRCLE }
 
-private class LiquidGlassDrawable(
+internal class LiquidGlassDrawable(
     private val palette: PreviewPalette,
     private val settings: PreviewGlassSettings,
     private val role: GlassRole,
@@ -1690,19 +1029,13 @@ private class LiquidGlassDrawable(
 
         val roleScale = when (role) {
             GlassRole.PANEL -> 0.88f
-            GlassRole.THUMBNAIL -> 0.84f
-            GlassRole.BADGE -> 0.86f
-            GlassRole.CLOSE -> 0.84f
-            GlassRole.NEUTRAL -> 0.78f
-            GlassRole.ACCENT -> 0.92f
-            GlassRole.DESTRUCTIVE -> 0.86f
-            GlassRole.CONFIRM -> 0.94f
+            GlassRole.DOCK -> 0.78f
+            GlassRole.CLOSE -> 0.68f
         }
         val tintRgb = when (role) {
-            GlassRole.ACCENT, GlassRole.CLOSE -> palette.accentTint
-            GlassRole.DESTRUCTIVE -> palette.destructiveTint
-            GlassRole.CONFIRM -> palette.confirmTint
-            else -> palette.glassTint
+            GlassRole.PANEL -> palette.glassTint
+            GlassRole.DOCK -> palette.dockTint
+            GlassRole.CLOSE -> palette.dockTint
         }
         val frost = settings.frostStrength.coerceIn(0f, 1f)
         val densityValue = (
@@ -1815,14 +1148,14 @@ private class LiquidGlassDrawable(
     }
 }
 
-private fun withAlpha(color: Int, alpha: Int): Int = Color.argb(
+internal fun withAlpha(color: Int, alpha: Int): Int = Color.argb(
     alpha.coerceIn(0, 255),
     Color.red(color),
     Color.green(color),
     Color.blue(color),
 )
 
-private fun scaleAlpha(color: Int, scale: Float): Int =
+internal fun scaleAlpha(color: Int, scale: Float): Int =
     withAlpha(color, (Color.alpha(color) * scale).roundToInt())
 
 private fun backdropColorMatrix(): ColorMatrix = ColorMatrix().apply {

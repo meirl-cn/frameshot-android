@@ -251,11 +251,7 @@ internal fun AutoScreenshotControl(
         ?.takeUnless { compact && it == saveMode.waitingMessage() }
     val interaction = remember { MutableInteractionSource() }
     val cardShape = RoundedCornerShape(if (compact) 22.dp else 24.dp)
-    val cardTone = when {
-        enabled -> GlassTone.SELECTED
-        compact -> GlassTone.CLEAR
-        else -> GlassTone.PANEL
-    }
+    val cardTone = if (compact) GlassTone.CLEAR else GlassTone.PANEL
 
     CompositionLocalProvider(
         LocalGlassContentDepth provides LocalGlassContentDepth.current + 1,

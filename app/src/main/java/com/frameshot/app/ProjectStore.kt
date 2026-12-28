@@ -143,6 +143,7 @@ private fun encodeSettings(settings: UserSettings): String = JSONObject().apply 
     put(
         "previewGlass",
         JSONObject().apply {
+            put("appearance", settings.previewGlass.appearance.name)
             put("glassDensity", settings.previewGlass.glassDensity)
             put("frostStrength", settings.previewGlass.frostStrength)
             put("highlightStrength", settings.previewGlass.highlightStrength)
@@ -164,6 +165,10 @@ private fun decodeSettings(raw: String?): UserSettings {
             theme = parseEnum(json.optString("theme"), fallback.theme),
             dynamicColor = json.optBoolean("dynamicColor", fallback.dynamicColor),
             previewGlass = PreviewGlassSettings(
+                appearance = parseEnum(
+                    glass?.optString("appearance"),
+                    glassDefaults.appearance,
+                ),
                 glassDensity = glass?.optDouble("glassDensity", glassDefaults.glassDensity.toDouble())
                     ?.toFloat() ?: glassDefaults.glassDensity,
                 frostStrength = glass?.optDouble(

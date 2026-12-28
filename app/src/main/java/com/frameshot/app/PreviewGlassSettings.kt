@@ -25,11 +25,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlin.math.roundToInt
 
+enum class PreviewGlassAppearance(val label: String) {
+    DARK("深色"),
+    LIGHT("浅色"),
+}
+
 /**
  * Shared parameters for the native screenshot-preview overlay. These values drive the
  * panel tint, local backdrop blur, thumbnail framing, highlights and shadows.
  */
 data class PreviewGlassSettings(
+    val appearance: PreviewGlassAppearance = PreviewGlassAppearance.DARK,
     val glassDensity: Float = 0.54f,
     val frostStrength: Float = 0.58f,
     val highlightStrength: Float = 0.72f,
@@ -121,7 +127,7 @@ internal fun PreviewGlassSettingsCard(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "随应用主题与动态取色变化，下次截图预览生效",
+                        text = "独立配色与材质，不跟随应用主题或动态取色 · 下次截图生效",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.onSurfaceVariant,
                     )
@@ -142,6 +148,36 @@ internal fun PreviewGlassSettingsCard(
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                     )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 8.dp, top = 5.dp, end = 8.dp),
+            ) {
+                PreviewGlassAppearance.entries.forEach { appearance ->
+                    val selected = draft.appearance == appearance
+                    GlassButton(
+                        onClick = {
+                            val updated = draft.copy(appearance = appearance).normalized()
+                            draft = updated
+                            onChange(updated)
+                        },
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(15.dp),
+                        tone = if (selected) GlassTone.SELECTED else GlassTone.CLEAR,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    ) {
+                        Text(
+                            text = "${appearance.label}玻璃",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        )
+                    }
+                    if (appearance != PreviewGlassAppearance.entries.last()) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
                 }
             }
 
